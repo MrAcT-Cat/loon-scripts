@@ -1,9 +1,10 @@
 /* 穿墙猫签到 · Loon · 单账号
- * http-request：保存本机登录凭据；cron/generic：检查并签到。
+ * http-request：保存本机登录凭据（自动识别任意 *.cqm.lol 子域名）。
+ * cron/generic：用保存的域名 + 凭据检查并签到。
  * 不输出 token/Cookie，不绕过人机验证，不自动重试 POST。
  */
 (async function () {
-  const BASE = 'https://fw.cqm.lol';
+  const DEFAULT_HOST = 'fw.cqm.lol';
   const KEY = 'cqm.loon.credentials.v1';
   const capture = typeof $request !== 'undefined';
   let settings = {};
@@ -26,20 +27,26 @@
     const key = Object.keys(headers || {}).find(k => k.toLowerCase() === name.toLowerCase());
     return key ? String(headers[key] || '') : '';
   }
+  // 从签到状态请求 URL 提取实际域名（任意 *.cqm.lol 子域名）
+  function matchHost(url) {
+    const m = String(url || '').match(/^https:\/\/([a-z0-9-]+\.cqm\.lol)\/api\/v1\/user\/checkin\/status/i);
+    return m ? m[1] : '';
+  }
   try {
     if (capture) {
-      if (!/^https:\/\/fw\.cqm\.lol\/api\/v1\/user\/checkin\/status(?:\?|$)/i.test($request.url || '')) return;
+      const host = matchHost($request.url);
+      if (!host) return;
       const h = $request.headers || {};
       const auth = header(h, 'authorization');
       if (!auth) return;
       const saved = JSON.stringify({
-        auth: auth, cookie: header(h, 'cookie'), ua: header(h, 'user-agent')
+        auth: auth, cookie: header(h, 'cookie'), ua: header(h, 'user-agent'), host: host
       });
       const previous = $persistentStore.read(KEY);
       if (saved !== previous) {
         if (!$persistentStore.write(saved, KEY)) throw new Error('保存凭据失败，请检查 Loon 存储。');
-        if (!previous) notify('登录凭据已保存，可手动运行签到任务测试。');
-        else console.log('[穿墙猫] 登录凭据已更新');
+        if (!previous) notify('登录凭据已保存（域名 ' + host + '），可手动运行签到任务测试。');
+        else console.log('[穿墙猫] 登录凭据已更新（域名 ' + host + '）');
       }
       return;
     }
@@ -47,6 +54,7 @@
     if (!raw) throw new Error('尚未获取凭据，请开启捕获规则后在 Safari 登录并打开仪表盘。');
     const account = JSON.parse(raw);
     if (!account || !account.auth) throw new Error('凭据不完整，请重新打开仪表盘获取。');
+    const BASE = 'https://' + (account.host || DEFAULT_HOST);
     const headers = { Authorization: account.auth, Accept: 'application/json', Referer: BASE + '/', Origin: BASE };
     if (account.cookie) headers.Cookie = account.cookie;
     if (account.ua) headers['User-Agent'] = account.ua;
@@ -96,7 +104,6 @@
     }
     notify('已确认今天签到完成' + (parts.length ? '，' + parts.join('，') : '') + '。');
   } catch (error) {
-    // 只展示本脚本产生的固定错误，避免解析异常携带敏感数据。
     const text = error instanceof SyntaxError ? '本机凭据数据异常，请重新获取。' : String(error.message || '执行失败，请查看网页状态。');
     notify(text);
   } finally {
