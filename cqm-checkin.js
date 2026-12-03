@@ -3,7 +3,7 @@
  * 不输出 token/Cookie，不绕过人机验证，不自动重试 POST。
  */
 (async function () {
-  const BASE = 'https://wk.cqm.lol';
+  const BASE = 'https://fw.cqm.lol';
   const KEY = 'cqm.loon.credentials.v1';
   const capture = typeof $request !== 'undefined';
   let settings = {};
@@ -28,7 +28,7 @@
   }
   try {
     if (capture) {
-      if (!/^https:\/\/wk\.cqm\.lol\/api\/v1\/user\/checkin\/status(?:\?|$)/i.test($request.url || '')) return;
+      if (!/^https:\/\/fw\.cqm\.lol\/api\/v1\/user\/checkin\/status(?:\?|$)/i.test($request.url || '')) return;
       const h = $request.headers || {};
       const auth = header(h, 'authorization');
       if (!auth) return;
