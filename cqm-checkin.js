@@ -46,8 +46,7 @@
       const previous = $persistentStore.read(KEY);
       if (saved !== previous) {
         if (!$persistentStore.write(saved, KEY)) throw new Error('保存凭据失败，请检查 Loon 存储。');
-        if (!previous) notify('登录凭据已保存（域名 ' + host + '），可手动运行签到任务测试。');
-        else console.log('[穿墙猫] 登录凭据已更新（域名 ' + host + '）');
+        notify('登录凭据已保存（域名 ' + host + '）' + (previous ? '，凭据已更新。' : '，可手动运行签到任务测试。'));
       }
       return;
     }
