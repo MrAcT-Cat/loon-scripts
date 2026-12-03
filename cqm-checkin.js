@@ -4,7 +4,7 @@
  * 不输出 token/Cookie，不绕过人机验证，不自动重试 POST。
  */
 (async function () {
-  const DEFAULT_HOST = 'fw.cqm.lol';
+  const DEFAULT_HOST = 's5.cqm168.com';
   const KEY = 'cqm.loon.credentials.v1';
   const capture = typeof $request !== 'undefined';
   let settings = {};
@@ -27,10 +27,11 @@
     const key = Object.keys(headers || {}).find(k => k.toLowerCase() === name.toLowerCase());
     return key ? String(headers[key] || '') : '';
   }
-  // 从签到状态请求 URL 提取实际域名（任意 *.cqm.lol 子域名）
+  // 从签到状态请求 URL 提取实际域名（不锁域名，抓到哪个用哪个）
   function matchHost(url) {
-    const m = String(url || '').match(/^https:\/\/([a-z0-9-]+\.cqm\.lol)\/api\/v1\/user\/checkin\/status/i);
-    return m ? m[1] : '';
+    const m = String(url || '').match(/^https:\/\/([^/]+)\/api\/v1\/user\/checkin\/status/i);
+    if (!m) return '';
+    return m[1].split(':')[0];
   }
   try {
     if (capture) {
