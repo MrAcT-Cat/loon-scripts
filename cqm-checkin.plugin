@@ -17,7 +17,7 @@ xingchi_cron = input,"10 8 * * *",type=string,tag=星驰签到时间,desc=Cron �
 
 [Script]
 # 穿墙猫：抓凭据 + 定时签到 + 手动测试
-request if ${url} ~= /^https:\/\/([a-z0-9-]+\.)?cqm\.lol\/api\/v1\/user\/checkin\/status(?:\?|$)/i then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/cqm-checkin.js?v=20261203", {${notify_enable}, ${notify_already}}) with enable=${capture_enable}, requires_body=false, timeout=10, tag="穿墙猫获取凭据"
+request if ${url} ~= /\/api\/v1\/user\/checkin\/status(?:\?|$)/i then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/cqm-checkin.js?v=20261203", {${notify_enable}, ${notify_already}}) with enable=${capture_enable}, requires_body=false, timeout=10, tag="穿墙猫获取凭据"
 cron ${checkin_cron} then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/cqm-checkin.js?v=20261203", {${notify_enable}, ${notify_already}}) with enable=${checkin_enable}, timeout=60, tag="穿墙猫每日签到"
 generic then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/cqm-checkin.js?v=20261203", {${notify_enable}, ${notify_already}}) with timeout=60, tag="穿墙猫手动测试"
 
@@ -27,4 +27,4 @@ cron ${xingchi_cron} then script("https://raw.githubusercontent.com/MrAcT-Cat/lo
 generic then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/xingchi-checkin.js?v=20261128") with timeout=60, tag="星驰手动测试"
 
 [MITM]
-hostname = *.cqm.lol,xingchiapi.com
+hostname = *.cqm168.com,*.cqm.lol,xingchiapi.com
