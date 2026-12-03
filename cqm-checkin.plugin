@@ -1,6 +1,6 @@
 #!name = 穿墙猫 + 星驰 每日签到
-#!desc = 统一签到：穿墙猫（wk.cqm.lol）+ 星驰API（xingchiapi.com）。首次在 Safari 登录对应网站获取凭证；每天定时自动签到，token 过期自动续期。验证失效时需重新登录。
-#!date = 2026-11-28
+#!desc = 统一签到：穿墙猫（fw.cqm.lol）+ 星驰API（xingchiapi.com）。首次在 Safari 登录对应网站获取凭证；每天定时自动签到，token 过期自动续期。验证失效时需重新登录。
+#!date = 2026-12-03
 #!loon_version = 3.5.1(983)
 
 [Argument]
@@ -17,9 +17,9 @@ xingchi_cron = input,"10 8 * * *",type=string,tag=星驰签到时间,desc=Cron �
 
 [Script]
 # 穿墙猫：抓凭据 + 定时签到 + 手动测试
-request if ${url} ~= /^https:\/\/wk\.cqm\.lol\/api\/v1\/user\/checkin\/status(?:\?|$)/i then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/cqm-checkin.js?v=20261127-2", {${notify_enable}, ${notify_already}}) with enable=${capture_enable}, requires_body=false, timeout=10, tag="穿墙猫获取凭据"
-cron ${checkin_cron} then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/cqm-checkin.js?v=20261127-2", {${notify_enable}, ${notify_already}}) with enable=${checkin_enable}, timeout=60, tag="穿墙猫每日签到"
-generic then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/cqm-checkin.js?v=20261127-2", {${notify_enable}, ${notify_already}}) with timeout=60, tag="穿墙猫手动测试"
+request if ${url} ~= /^https:\/\/fw\.cqm\.lol\/api\/v1\/user\/checkin\/status(?:\?|$)/i then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/cqm-checkin.js?v=20261203", {${notify_enable}, ${notify_already}}) with enable=${capture_enable}, requires_body=false, timeout=10, tag="穿墙猫获取凭据"
+cron ${checkin_cron} then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/cqm-checkin.js?v=20261203", {${notify_enable}, ${notify_already}}) with enable=${checkin_enable}, timeout=60, tag="穿墙猫每日签到"
+generic then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/cqm-checkin.js?v=20261203", {${notify_enable}, ${notify_already}}) with timeout=60, tag="穿墙猫手动测试"
 
 # 星驰：抓 token（登录/刷新响应）+ 定时签到 + 手动测试
 response if ${url} ~= /^https:\/\/xingchiapi\.com\/api\/v1\/auth\/(login|refresh)$/i then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/xingchi-checkin.js?v=20261128") with enable=${xingchi_capture_enable}, requires_body=true, timeout=20, tag="星驰获取凭证"
@@ -27,4 +27,4 @@ cron ${xingchi_cron} then script("https://raw.githubusercontent.com/MrAcT-Cat/lo
 generic then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/xingchi-checkin.js?v=20261128") with timeout=60, tag="星驰手动测试"
 
 [MITM]
-hostname = wk.cqm.lol,xingchiapi.com
+hostname = fw.cqm.lol,xingchiapi.com
