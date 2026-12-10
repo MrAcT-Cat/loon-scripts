@@ -11,4 +11,5 @@ Loon 插件集合。
 ## 66y / bydk 百度网盘资源站去广告
 
 - `loon-66y-bydk-adblock.plugin` — 插件地址：https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/loon-66y-bydk-adblock.plugin
-  拦截 yiweiads / mvpmob(Mintegral) / laiyagushi 的曝光、点击、转化打点，并屏蔽页面顶部、底部、轮播广告位素材图；纯规则实现，不需要 MITM 与证书。
+  网页：拦 yiweiads / mvpmob(Mintegral) / laiyagushi 的曝光、点击、转化打点，屏蔽顶部、底部、轮播广告位素材图。
+  App：拦 inner.hzzfcm.com（自建广告服务器，返回空 JSON），「跳过 4」的白底开屏不再出现；顺带拦 litemob / ujuadx / aishuttler / GDT。纯规则，不需要 MITM 与证书。
