@@ -1,49 +1,77 @@
-#!name = 去广告 · 66y 百度网盘资源站（抓包定制）
-#!desc = 基于 2026-12-10 的本机 Loon 抓包（64 条记录）定制：拦截 yiweiads / mvpmob(Mobvista-Mintegral) / laiyagushi 三个广告平台的曝光、点击、转化上报（53 条打点），并屏蔽页面顶部、底部、轮播广告位素材图（3 张）。纯规则实现，不需要开启 MITM、不需要装证书。
+#!name = 去广告 · 66y 百度网盘资源站 + bydk 落地 App 开屏
+#!desc = 抓包定制的去广告插件：网页部分拦 yiweiads / mvpmob / laiyagushi 的曝光点击转化打点并屏蔽广告位素材图；App 部分拦掉 inner.hzzfcm.com 这个自建广告服务器，让「跳过 4」的白底开屏彻底不出现。纯规则实现，不需要开启 MITM、不需要装证书。
 #!author = Scripting Agent
 #!homepage = https://github.com/MrAcT-Cat/loon-scripts
 #!date = 2026-12-10
 #!loon_version = 3.5.1(983)
 #!system_version = 15
 #!category = Advertisement
-#!tag = 广告,抓包定制,66y,bydk,yiweiads,mvpmob,laiyagushi
+#!tag = 广告,抓包定制,66y,bydk,开屏,hzzfcm,yiweiads,mvpmob,laiyagushi
 #
-# ── 抓包结论（本文件规则全部来自这份 HAR，不是抄公共列表）──────────────
-# 1) tracker.yiweiads.cn  44 条上报：/click?s= 2 条、/impression?s= 21 条、/conversion?s= 21 条
+# ── 抓包结论 A：网页版（bydk.66y.com / HAR 64 条）────────────────────
+# 1) tracker.yiweiads.cn  44 条上报：/click?s= 2、/impression?s= 21、/conversion?s= 21
 #    → 广告曝光、点击、转化打点，返回 0 字节 image/gif，纯上报，屏蔽不影响功能
-# 2) event.mvpmob.com      6 条上报：/impression?s= 3 条、/conversion?s= 3 条
+# 2) event.mvpmob.com      6 条上报：/impression?s= 3、/conversion?s= 3
 #    → Mobvista / Mintegral 广告平台的打点域名
-# 3) open.laiyagushi.com   3 条上报：/ad-track/dream 2 条、/ad-track/dream_third 1 条
+# 3) open.laiyagushi.com   3 条上报：/ad-track/dream 2、/ad-track/dream_third 1
 #    → 另一家程序化广告（来呀）的曝光回调
 # 4) dl04bydk.youxinhuyu.cn —— 站点自己的图片 CDN，11 条（referer 均为 bydk.66y.com）
 #    background01~03 / badge.png / mask.png / sohu.png = 页面结构图，保留
 #    top01.jpg / bottom2.jpg / slideshow01.png        = 顶部、底部、轮播广告位，屏蔽
 #    download01/02.jpg                                 = 下载区配图，默认保留（见文末开关）
+#
+# ── 抓包结论 B：App 启动（HAR 952 条，2026-12-10 10:14 启动序列）──────
+# 每次启动 3~4 秒后请求 inner.hzzfcm.com/ad2，返回 120KB / 508KB / 1MB 的大块内容，
+# 是整份抓包里唯一带素材数据的广告接口 → 就是白底「跳过 4」开屏。
+# 同批请求里 litemob（{"nbr":70003,"msg":"IDFA无效"}）、ujuadx（"无出价"）都没填充，
+# GDT（gdt.qq.com / sdk.e.qq.com）你已经单独拦过。
 # ──────────────────────────────────────────────────────────────
 
 [Rule]
-# ============ 1. 广告上报域名（抓包高频命中，直接丢空 GIF）============
+# ============ 1. 网页：广告上报域名（直接丢空 GIF）============
 DOMAIN-SUFFIX,yiweiads.cn,REJECT-TINYGIF
 DOMAIN-SUFFIX,mvpmob.com,REJECT-TINYGIF
 DOMAIN-SUFFIX,laiyagushi.com,REJECT-TINYGIF
 
-# ============ 2. 只拦上报路径，同域其它业务接口放行（更保险）============
-#   命中：/click /impression /conversion /ad-track/dream(_third)
-#   先命中上面的整域规则；这里作为兜底，防止换域名后继续打点
+# ============ 2. 网页：只拦上报路径，同域其它业务接口放行 ============
 URL-REGEX,^https?://(tracker\.yiweiads\.cn|event\.mvpmob\.com|open\.laiyagushi\.com|api\.mvpmob\.com)/(click|impression|conversion|ad-track/dream(_third)?),REJECT-TINYGIF
 
-# ============ 3. 页面广告位素材图（同一 CDN 下按广告位路径精确屏蔽）============
-#   只打 top / bottom / slideshow 三类广告位，日期目录用 [0-9]{8} 兼容以后换创意
+# ============ 3. 网页：广告位素材图（top / bottom / slideshow）============
 URL-REGEX,^https?://dl04bydk\.youxinhuyu\.cn/bydkdownload/[0-9]{8}/baidu/(top|bottom|slideshow)[0-9]*\.(jpg|jpeg|png|webp|gif),REJECT-TINYGIF
 
-# ============ 4. 可选：把下载区配图也当广告去掉（默认关闭）============
-# 确认 download01/02.jpg 只是广告后，去掉下面前两行的 # 即可
+# ============ 4. App 开屏广告：返回空 JSON，SDK 拿不到广告就不拉起开屏 ============
+DOMAIN,inner.hzzfcm.com,REJECT-DICT
+
+# 同一次启动里的其它广告 SDK：本次没填充，提前拦掉，免得以后有填充又冒广告
+DOMAIN-SUFFIX,litemob.net,REJECT-DICT
+DOMAIN-SUFFIX,ujuadx.cn,REJECT-DICT
+DOMAIN-SUFFIX,aishuttler.com,REJECT-DICT
+
+# 腾讯广告 GDT（你已单独拦过，这里补上让本插件自洽）
+DOMAIN-SUFFIX,gdt.qq.com,REJECT-DICT
+DOMAIN,sdk.e.qq.com,REJECT-DICT
+DOMAIN,tdid.m.qq.com,REJECT-DICT
+
+# ⚠️ 不要拦 fapi.aibiaitech.com：它是这个 App 自己的后端（/water/init、/general/get、
+#    /config、/water/data/track），不是广告，拦了会白屏或功能异常。
+
+# ============ 5. 可选：网页下载区配图（默认关闭）============
 #URL-REGEX,^https?://dl04bydk\.youxinhuyu\.cn/bydkdownload/[0-9]{8}/baidu/download[0-9]*\.(jpg|jpeg|png|webp),REJECT-TINYGIF
 
-# ============ 5. 可选：同联盟的其它投放/素材域名（抓包未出现，按需打开）============
-# Mintegral / Mobvista 体系的素材、竞价域名
-#DOMAIN-SUFFIX,mintegral.com,REJECT
-#DOMAIN-SUFFIX,mintegral.net,REJECT
-#DOMAIN-SUFFIX,mvpbm.com,REJECT
-# laiyagushi 的素材/落地页
-#DOMAIN-SUFFIX,laiyagushi.com,REJECT
+# ============ 6. 可选：App 里其它广告联盟（本次抓到但未填充，按需打开）============
+# 字节穿山甲 / 巨量 相关素材与许可
+#DOMAIN-SUFFIX,bytescm.com,REJECT-DICT
+#DOMAIN-SUFFIX,pangolin-sdk-toutiao.com,REJECT-DICT
+#DOMAIN-SUFFIX,volccdn.com,REJECT-DICT
+# 各家程序化交易 / 打点（拦了只会少数据，不影响功能）
+#DOMAIN-SUFFIX,ujuadx.cn,REJECT-DICT
+#DOMAIN-SUFFIX,yayaad.com,REJECT-DICT
+#DOMAIN-SUFFIX,tapseek.cn,REJECT-DICT
+#DOMAIN-SUFFIX,massx.com,REJECT-DICT
+#DOMAIN-SUFFIX,maspiece.com,REJECT-DICT
+#DOMAIN-SUFFIX,miwuad.com,REJECT-DICT
+#DOMAIN-SUFFIX,ydadmob.com,REJECT-DICT
+#DOMAIN-SUFFIX,madboxi.com,REJECT-DICT
+#DOMAIN-SUFFIX,bwton.com,REJECT-DICT
+#DOMAIN-SUFFIX,xunruns.com,REJECT-DICT
+#DOMAIN-SUFFIX,adwanji.com,REJECT-DICT
