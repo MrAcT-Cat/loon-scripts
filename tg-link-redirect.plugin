@@ -1,0 +1,24 @@
+#!name = Telegram 外链跳转客户端
+#!desc = 点开 t.me / telegram.me / telegram.dog 的链接时，不再停在"网页预览"，直接 302 抛给指定 Telegram 客户端：频道、帖子、私有频道帖、邀请链接、Bot 起参、贴纸/表情包、代理链接、分享面板都覆盖。选 Telegram 走 tg://，第三方客户端走各自 scheme。
+#!author = Scripting Agent（逻辑参考 cactus20201010/telegram-loon-plugin 与 your98k/Loon-Hub，重写并补全链接类型）
+#!homepage = https://github.com/MrAcT-Cat/loon-scripts
+#!date = 2026-12-11
+#!loon_version = 3.5.1(983)
+#!system_version = 15
+#!category = 功能增强
+#!tag = Telegram,跳转,外链,deep-link
+#
+# 使用前提：Loon 里已开启 MITM 并安装、信任 Loon 证书（t.me 是 HTTPS）。
+# 已知限制：微信/QQ 等 App 内置浏览器多半会拦自定义 scheme，点了没反应是宿主拦的，不是插件的问题；
+#          目标客户端没安装时，Safari 会提示"无法打开页面"。
+# 放行不改写：t.me/apps、/blog、/faq、/privacy、/tos、/login、/iv、/im、/addtheme、根路径、
+#          以及 /abc/def 这种非 Telegram 规范的深路径。
+
+[Argument]
+CLIENT = select,"Telegram","Swiftgram","Nagram","Turrit","iMe","Nicegram","Lingogram","Regram",tag=跳转客户端,desc=选 Telegram 走 tg://；第三方要装对应 App，否则会提示无法打开
+
+[Script]
+http-request ^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/ script-path=https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/tg-link-redirect.js, argument=[{CLIENT}], requires-body=false, timeout=10, tag=Telegram 外链跳转
+
+[MITM]
+hostname = t.me, www.t.me, telegram.me, www.telegram.me, telegram.dog, www.telegram.dog
