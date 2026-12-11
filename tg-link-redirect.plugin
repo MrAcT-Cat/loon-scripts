@@ -1,24 +1,59 @@
 #!name = Telegram 外链跳转客户端
-#!desc = 点开 t.me / telegram.me / telegram.dog 的链接时，不再停在"网页预览"，直接 302 抛给指定 Telegram 客户端：频道、帖子、私有频道帖、邀请链接、Bot 起参、贴纸/表情包、代理链接、分享面板都覆盖。选 Telegram 走 tg://，第三方客户端走各自 scheme。
-#!author = Scripting Agent（逻辑参考 cactus20201010/telegram-loon-plugin 与 your98k/Loon-Hub，重写并补全链接类型）
+#!desc = 点开 t.me / telegram.me / telegram.dog 链接时不再停在网页预览，直接 302 到指定客户端的 deep link：频道、帖子、私有频道帖、邀请链接、Bot 起参、贴纸/表情包、代理、分享面板都覆盖。纯 Rewrite 实现，不下载脚本、不需要「脚本」开关。
+#!author = Scripting Agent（语法依 Loon 官方文档 Rewrite v2；映射参考 cactus20201010/telegram-loon-plugin、your98k/Loon-Hub）
 #!homepage = https://github.com/MrAcT-Cat/loon-scripts
 #!date = 2026-12-11
 #!loon_version = 3.5.1(983)
 #!system_version = 15
 #!category = 功能增强
 #!tag = Telegram,跳转,外链,deep-link
+#!remark = 需要 Loon ≥ 3.5.1(978)（本插件用新版 Rewrite 语法）、开启 MitM 与「复写」开关；t.me 走 HTTPS，证书没信任就不会生效。
 #
-# 使用前提：Loon 里已开启 MITM 并安装、信任 Loon 证书（t.me 是 HTTPS）。
-# 已知限制：微信/QQ 等 App 内置浏览器多半会拦自定义 scheme，点了没反应是宿主拦的，不是插件的问题；
-#          目标客户端没安装时，Safari 会提示"无法打开页面"。
-# 放行不改写：t.me/apps、/blog、/faq、/privacy、/tos、/login、/iv、/im、/addtheme、根路径、
-#          以及 /abc/def 这种非 Telegram 规范的深路径。
+# ── 为什么改成纯 Rewrite ─────────────────────────────────────────────
+# 上一版是 [Script] http-request + $done({status:302})，要多过三道关：
+#   ① 下载 raw 脚本成功  ② Loon「脚本」开关打开  ③ MITM 命中 t.me
+# 任何一道没过，页面就原样显示、看不出错。现在改成 Rewrite 直接 302，
+# 只剩「复写开关 + MitM」两道，且不依赖任何外部资源。
+#
+# ── 放行不改写 ──────────────────────────────────────────────────
+# /apps /blog /faq /privacy /tos /login /iv /im /addtheme /dl /contact 以及根路径，
+# 这些是 Telegram 的网页功能，留在浏览器里。
 
 [Argument]
-CLIENT = select,"Telegram","Swiftgram","Nagram","Turrit","iMe","Nicegram","Lingogram","Regram",tag=跳转客户端,desc=选 Telegram 走 tg://；第三方要装对应 App，否则会提示无法打开
+CLIENT = select,"tg","sg","turrit","ime","nicegram","lingogram","regram",tag=目标客户端 scheme,desc=tg=Telegram 与 Nagram；sg=Swiftgram；其余填各自 scheme
 
-[Script]
-http-request ^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/ script-path=https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/tg-link-redirect.js, argument=[{CLIENT}], requires-body=false, timeout=10, tag=Telegram 外链跳转
+[URL Rewrite]
+# ===== 1. 私有频道帖子 t.me/c/<channelId>/<postId> =====
+request if ${url} ~= /^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/c\/(\d+)\/(\d+)\/?$/ as pm then redirect(302, "${CLIENT}://privatepost?channel=${pm.1}&post=${pm.2}")
+
+# ===== 2. 频道网页预览 t.me/s/<name>/<postId> 与 t.me/s/<name> =====
+request if ${url} ~= /^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/s\/([A-Za-z0-9_]+)\/(\d+)\/?$/ as sp then redirect(302, "${CLIENT}://resolve?domain=${sp.1}&post=${sp.2}")
+request if ${url} ~= /^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/s\/([A-Za-z0-9_]+)\/?$/ as sv then redirect(302, "${CLIENT}://resolve?domain=${sv.1}")
+
+# ===== 3. 邀请链接 t.me/+HASH 与 t.me/joinchat/HASH =====
+request if ${url} ~= /^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/\+([A-Za-z0-9_-]+)\/?$/ as iv then redirect(302, "${CLIENT}://join?invite=${iv.1}")
+request if ${url} ~= /^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/joinchat\/([A-Za-z0-9_-]+)\/?$/ as jc then redirect(302, "${CLIENT}://join?invite=${jc.1}")
+
+# ===== 4. 贴纸 / 表情包 / 语言包 =====
+request if ${url} ~= /^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/addstickers\/([A-Za-z0-9_]+)\/?$/ as st then redirect(302, "${CLIENT}://addstickers?set=${st.1}")
+request if ${url} ~= /^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/addemoji\/([A-Za-z0-9_]+)\/?$/ as em then redirect(302, "${CLIENT}://addemoji?set=${em.1}")
+request if ${url} ~= /^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/setlanguage\/([A-Za-z0-9_-]+)\/?$/ as ln then redirect(302, "${CLIENT}://setlanguage?lang=${ln.1}")
+
+# ===== 5. 代理链接（参数原样带给客户端）=====
+request if ${url} ~= /^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/proxy\?([^#]+)$/ as px then redirect(302, "${CLIENT}://proxy?${px.1}")
+request if ${url} ~= /^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/socks\?([^#]+)$/ as sk then redirect(302, "${CLIENT}://socks?${sk.1}")
+
+# ===== 6. 分享面板 t.me/share/url?url=...&text=... =====
+request if ${url} ~= /^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/share\/url\?([^#]+)$/ as sh then redirect(302, "${CLIENT}://msg_url?${sh.1}")
+
+# ===== 7. 频道 / 帖子：带查询参数（Bot 起参、评论定位等）=====
+request if ${url} ~= /^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/([A-Za-z0-9_]+)\?([^#]+)$/ as pq then redirect(302, "${CLIENT}://resolve?domain=${pq.1}&${pq.2}")
+
+# ===== 8. 频道名 / 帖子号 t.me/<name>/<postId> =====
+request if ${url} ~= /^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/([A-Za-z0-9_]+)\/(\d+)\/?$/ as po then redirect(302, "${CLIENT}://resolve?domain=${po.1}&post=${po.2}")
+
+# ===== 9. 普通频道 / 用户 / 机器人（放行 Telegram 网页功能页）=====
+request if ${url} ~= /^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/(?!(?:apps|blog|faq|privacy|tos|login|iv|im|addtheme|dl|contact)\/?$)([A-Za-z0-9_]+)\/?$/ as dn then redirect(302, "${CLIENT}://resolve?domain=${dn.1}")
 
 [MITM]
 hostname = t.me, www.t.me, telegram.me, www.telegram.me, telegram.dog, www.telegram.dog
