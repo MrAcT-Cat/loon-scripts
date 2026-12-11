@@ -1,28 +1,28 @@
 #!name = Telegram 外链跳转客户端
 #!desc = 点开 t.me / telegram.me / telegram.dog 链接时不再停在网页预览，直接 302 到指定客户端的 deep link：频道、帖子、私有频道帖、邀请链接、Bot 起参、贴纸/表情包、代理、分享面板都覆盖。纯 Rewrite 实现，不下载脚本、不需要「脚本」开关。
-#!author = Scripting Agent（语法依 Loon 官方文档 Rewrite v2；映射参考 cactus20201010/telegram-loon-plugin、your98k/Loon-Hub）
+#!author = Scripting Agent（语法依 Loon 官方文档 Rewrite v2 + 插件文档；映射参考 cactus20201010/telegram-loon-plugin、your98k/Loon-Hub）
 #!homepage = https://github.com/MrAcT-Cat/loon-scripts
 #!date = 2026-12-11
-#!loon_version = 3.5.1(983)
+#!loon_version = 3.5.1(978)
 #!system_version = 15
+#!type = normal
 #!category = 功能增强
 #!tag = Telegram,跳转,外链,deep-link
-#!remark = 需要 Loon ≥ 3.5.1(978)（本插件用新版 Rewrite 语法）、开启 MitM 与「复写」开关；t.me 走 HTTPS，证书没信任就不会生效。
+#!remark = 需要 Loon ≥ 3.5.1(978)、开启 MitM 与「复写」开关，并在插件「功能权限」里放行。
 #
-# ── 为什么改成纯 Rewrite ─────────────────────────────────────────────
-# 上一版是 [Script] http-request + $done({status:302})，要多过三道关：
-#   ① 下载 raw 脚本成功  ② Loon「脚本」开关打开  ③ MITM 命中 t.me
-# 任何一道没过，页面就原样显示、看不出错。现在改成 Rewrite 直接 302，
-# 只剩「复写开关 + MitM」两道，且不依赖任何外部资源。
+# ── v3 修正（前两版都不生效的原因）──────────────────────────────
+# 官方 docs/Plugin/plugin.md 的段名是 [Rewrite]，[URL Rewrite] 是旧语法段。
+# 把 v2 语法（request if ... then redirect(...)）写进 [URL Rewrite] 会被判为
+# 非法项、整段不发布 → 插件能装、参数能显示，但一条都不执行。
 #
-# ── 放行不改写 ──────────────────────────────────────────────────
-# /apps /blog /faq /privacy /tos /login /iv /im /addtheme /dl /contact 以及根路径，
-# 这些是 Telegram 的网页功能，留在浏览器里。
+# ── 放行不改写 ──────────────────────────────────────────────
+# /apps /blog /faq /privacy /tos /login /iv /im /addtheme /dl /contact 与根路径
+# 是 Telegram 的网页功能，留在浏览器里。
 
 [Argument]
-CLIENT = select,"tg","sg","turrit","ime","nicegram","lingogram","regram",tag=目标客户端 scheme,desc=tg=Telegram 与 Nagram；sg=Swiftgram；其余填各自 scheme
+CLIENT = select,"tg","sg","turrit","ime","nicegram","lingogram","regram",type=string,tag=目标客户端 scheme,desc=tg=Telegram 与 Nagram；sg=Swiftgram；其余填各自 scheme
 
-[URL Rewrite]
+[Rewrite]
 # ===== 1. 私有频道帖子 t.me/c/<channelId>/<postId> =====
 request if ${url} ~= /^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/c\/(\d+)\/(\d+)\/?$/ as pm then redirect(302, "${CLIENT}://privatepost?channel=${pm.1}&post=${pm.2}")
 
@@ -55,5 +55,5 @@ request if ${url} ~= /^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)
 # ===== 9. 普通频道 / 用户 / 机器人（放行 Telegram 网页功能页）=====
 request if ${url} ~= /^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/(?!(?:apps|blog|faq|privacy|tos|login|iv|im|addtheme|dl|contact)\/?$)([A-Za-z0-9_]+)\/?$/ as dn then redirect(302, "${CLIENT}://resolve?domain=${dn.1}")
 
-[MITM]
+[Mitm]
 hostname = t.me, www.t.me, telegram.me, www.telegram.me, telegram.dog, www.telegram.dog
