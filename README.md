@@ -18,4 +18,4 @@ Loon 插件集合。
 
 - `tg-link-redirect.plugin` — 插件地址：https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/tg-link-redirect.plugin
 - `tg-link-redirect.js` — 跳转脚本：https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/tg-link-redirect.js
-  点开 t.me / telegram.me / telegram.dog 直接 302 到客户端：频道、帖子、私有帖、邀请、Bot 起参、贴纸/表情、代理、分享面板。插件内可切换 Telegram / Swiftgram / Nagram / Turrit / iMe / Nicegram / Lingogram / Regram。需要 MITM。
+  点开 t.me / telegram.me / telegram.dog 直接 302 到客户端（纯 Rewrite 实现，不下载脚本、不依赖「脚本」开关；需 Loon ≥ 3.5.1(978) + MitM + 复写开关）
