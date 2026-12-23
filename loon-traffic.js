@@ -152,31 +152,47 @@ function fetchSub() {
     absorbDom(res2[2])
     absorbDom(res2[3])
     var subInfo = res2[4] || null
-    // 今日直连 / 代理拆分：groupBy=node 的最终节点（DIRECT=直连，REJECT 不计，其余算代理）
-    var nmap = {}
-    function absorbNode(r) {
-      if (!r || r.error) return
-      var items = r.items || []
-      for (var ni = 0; ni < items.length; ni++) {
-        var it = items[ni]
-        var k = String(it.key == null ? '' : it.key)
-        if (!k) continue
-        var e = nmap[k] || (nmap[k] = { up: 0, down: 0 })
-        e.up = Math.max(e.up, Number(it.uploadBytes) || 0)
-        e.down = Math.max(e.down, Number(it.downloadBytes) || 0)
+    // 按最终节点（groupBy=node）拆分：DIRECT=直连，REJECT* 不计，其余=代理
+    function nodeSplit(ra, rb) {
+      var nm = {}
+      function ab(r) {
+        if (!r || r.error) return
+        var items = r.items || []
+        for (var ni = 0; ni < items.length; ni++) {
+          var it = items[ni]
+          var k = String(it.key == null ? '' : it.key)
+          if (!k) continue
+          var e = nm[k] || (nm[k] = { up: 0, down: 0 })
+          e.up = Math.max(e.up, Number(it.uploadBytes) || 0)
+          e.down = Math.max(e.down, Number(it.downloadBytes) || 0)
+        }
       }
+      ab(ra); ab(rb)
+      var out = { direct: 0, proxy: 0, proxyUp: 0, proxyDown: 0 }
+      Object.keys(nm).forEach(function (k) {
+        var e = nm[k]
+        var bb = e.up + e.down
+        if (k === 'DIRECT') out.direct += bb
+        else if (k.indexOf('REJECT') !== 0) { out.proxy += bb; out.proxyUp += e.up; out.proxyDown += e.down }
+      })
+      return out
     }
-    absorbNode(res2[5])
-    absorbNode(res2[6])
-    var tDirect = 0, tProxy = 0
-    Object.keys(nmap).forEach(function (k) {
-      var e = nmap[k]
-      var bb = e.up + e.down
-      if (k === 'DIRECT') tDirect += bb
-      else if (k !== 'REJECT') tProxy += bb
-    })
-    today.direct = tDirect
-    today.proxy = tProxy
+    // 近 1 小时、累计的节点分布（只为了算「代理」口径的合计/近1时）
+    var res3 = await Promise.all([
+      mcpCall(token, 'loon_request_top', { groupBy: 'node', since: '1h', orderBy: 'uploadBytes', limit: 50 }),
+      mcpCall(token, 'loon_request_top', { groupBy: 'node', since: '1h', orderBy: 'downloadBytes', limit: 50 }),
+      mcpCall(token, 'loon_request_top', { groupBy: 'node', orderBy: 'uploadBytes', limit: 50 }),
+      mcpCall(token, 'loon_request_top', { groupBy: 'node', orderBy: 'downloadBytes', limit: 50 }),
+    ])
+    var splitToday = nodeSplit(res2[5], res2[6])
+    var splitRecent = nodeSplit(res3[0], res3[1])
+    var splitAll = nodeSplit(res3[2], res3[3])
+    today.direct = splitToday.direct
+    today.proxy = splitToday.proxy
+    today.proxyUp = splitToday.proxyUp
+    today.proxyDown = splitToday.proxyDown
+    var proxyRecent = splitRecent.proxy
+    var proxyTotal = splitAll.proxy
     var domains = Object.keys(dmap).map(function (k) { return dmap[k] })
     domains.sort(function (x, y) { return (y.up + y.down) - (x.up + x.down) })
     domains = domains.slice(0, 5)
@@ -231,6 +247,8 @@ function fetchSub() {
       recent: recent,
       domains: domains,
       reject: reject,
+      proxyRecent: proxyRecent,
+      proxyTotal: proxyTotal,
       sub: subInfo || undefined,
     })
   } catch (e) {
