@@ -19,3 +19,10 @@ Loon 插件集合。
 - `tg-link-redirect.plugin` — 插件地址：https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/tg-link-redirect.plugin
 - `tg-link-redirect.js` — 跳转脚本：https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/tg-link-redirect.js
   点开 t.me / telegram.me / telegram.dog 直接 302 到客户端（纯 Rewrite 实现，不下载脚本、不依赖「脚本」开关；需 Loon ≥ 3.5.1(978) + MitM + 复写开关）
+
+## Loon 流量统计
+
+- `loon-traffic.plugin` — 插件地址：https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/loon-traffic.plugin
+- `loon-traffic.js` — Loon 侧脚本：https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/loon-traffic.js
+  拦截 http://1.1.1.1/loon-traffic/data（备用 8.8.8.8），用 $httpClient 调本机 MCP（127.0.0.1:9270/mcp）的 loon_request_stats，汇总「直连 / 代理 / 拒绝」的上下行字节，给 Scripting 的「Loon 流量」小组件用。
+  需要在插件参数里填 MCP Token（Loon → 设置 → MCP 服务器），并在 Loon 打开「调试 → 保留请求记录」。
