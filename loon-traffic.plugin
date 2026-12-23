@@ -1,0 +1,12 @@
+#!name = Loon 流量统计
+#!desc = 给 Scripting「Loon 流量」小组件提供数据：拦截 http://1.1.1.1/loon-traffic/data，返回 Loon 保留请求记录里的直连 / 代理 / 拒绝流量
+#!author = MrAcT-Cat
+#!date = 2026-12-23
+#!loon_version = 3.5.5(1034)
+#!tag = Loon 流量
+
+[Argument]
+token = input,"",tag=MCP Token,desc=从 Loon 设置里的 MCP 服务器复制 Bearer Token
+
+[Script]
+request if ${url} ~= /^http:\/\/(1\.1\.1\.1|8\.8\.8\.8)\/loon-traffic\/(data|stats)(\?|$)/i then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/loon-traffic.js", {${token}}) with tag="Loon 流量数据", img_url="chart.bar.xaxis", timeout=30
