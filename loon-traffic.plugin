@@ -1,5 +1,5 @@
 #!name = Loon 流量统计
-#!desc = 给 Scripting「Loon 流量」小组件提供数据：拦截 http://1.1.1.1/loon-traffic/data，返回 Loon 保留请求记录里的策略组流量排行（累计）
+#!desc = 给 Scripting「Loon 流量」小组件提供数据：拦截 http://1.1.1.1/loon-traffic/data，返回 Loon 保留请求记录里的策略组流量排行（累计），附今日/近 1 小时/最费域名/拦截数与机场订阅流量
 #!author = MrAcT-Cat
 #!date = 2026-12-23
 #!loon_version = 3.5.5(1034)
@@ -7,6 +7,8 @@
 
 [Argument]
 token = input,"",tag=MCP Token,desc=从 Loon 设置里的 MCP 服务器复制 Bearer Token
+sub = input,"",tag=机场订阅链接,desc=机场订阅 URL（含 token）。只用来读 Subscription-Userinfo 头显示已用/剩余流量，留空则不显示
+subname = input,"",tag=机场名称,desc=显示在小组件上的名字，例如 穿墙猫
 
 [Script]
-request if ${url} ~= /^http:\/\/(1\.1\.1\.1|8\.8\.8\.8)\/loon-traffic\/(data|stats)(\?|$)/i then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/loon-traffic.js", {${token}}) with tag="Loon 流量数据", img_url="chart.bar.xaxis", timeout=30
+request if ${url} ~= /^http:\/\/(1\.1\.1\.1|8\.8\.8\.8)\/loon-traffic\/(data|stats)(\?|$)/i then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/loon-traffic.js", {${token}, ${sub}, ${subname}}) with tag="Loon 流量数据", img_url="chart.bar.xaxis", timeout=30
