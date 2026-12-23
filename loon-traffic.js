@@ -77,7 +77,20 @@ function fetchSub() {
         else if (key === 'expire') expire = val
       }
       if (!(total > 0)) return resolve(null)
-      resolve({ name: ($argument && $argument.subname) || '', up: up, down: down, total: total, expire: expire })
+      // 订阅正文里还有「⏳ 距离重置流量：27 天」之类的信息行，拿来算月度清零日
+      var resetIn = -1
+      var txt = String(data || '')
+      var rm = txt.match(/(?:距离)?重置[^0-9]{0,6}(\d+)\s*天/)
+      if (rm) resetIn = Number(rm[1])
+      resolve({
+        name: ($argument && $argument.subname) || '',
+        up: up,
+        down: down,
+        total: total,
+        expire: expire,
+        resetIn: resetIn,
+        resetAt: resetIn >= 0 ? Date.now() + resetIn * 86400000 : 0,
+      })
     })
   })
 }
