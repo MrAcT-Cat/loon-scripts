@@ -45,6 +45,43 @@ function mcpCall(token, name, args) {
   })
 }
 
+// 机场订阅流量：拉一次订阅 URL，读响应头 Subscription-Userinfo
+// （upload=…; download=…; total=…; expire=…），只返回数字，不保存订阅内容。
+// 订阅 URL 来自插件参数 sub（含 token，不写进仓库）；subname 是显示名。
+function fetchSub() {
+  return new Promise(function (resolve) {
+    var url = ($argument && $argument.sub) || ''
+    if (!url) return resolve(null)
+    $httpClient.get({
+      url: url,
+      timeout: 10000,
+      headers: { 'User-Agent': 'Loon/3.5.4' },
+    }, function (err, resp, data) {
+      if (err || !resp) return resolve(null)
+      var h = resp.headers || {}
+      var raw = ''
+      for (var k in h) {
+        if (String(k).toLowerCase() === 'subscription-userinfo') raw = String(h[k])
+      }
+      if (!raw) return resolve(null)
+      var up = 0, down = 0, total = 0, expire = 0
+      var parts = raw.split(';')
+      for (var i = 0; i < parts.length; i++) {
+        var kv = parts[i].split('=')
+        if (kv.length < 2) continue
+        var key = kv[0].trim().toLowerCase()
+        var val = Number(kv[1].trim()) || 0
+        if (key === 'upload') up = val
+        else if (key === 'download') down = val
+        else if (key === 'total') total = val
+        else if (key === 'expire') expire = val
+      }
+      if (!(total > 0)) return resolve(null)
+      resolve({ name: ($argument && $argument.subname) || '', up: up, down: down, total: total, expire: expire })
+    })
+  })
+}
+
 ;(async function () {
   try {
     var token = ($argument && $argument.token) || ''
@@ -75,6 +112,7 @@ function mcpCall(token, name, args) {
       mcpCall(token, 'loon_request_stats', { since: '1h' }),
       mcpCall(token, 'loon_request_top', { groupBy: 'domain', orderBy: 'uploadBytes', limit: 5 }),
       mcpCall(token, 'loon_request_top', { groupBy: 'domain', orderBy: 'downloadBytes', limit: 5 }),
+      fetchSub(),
     ])
     function statPair(s) {
       if (!s || s.error) return { up: 0, down: 0, count: 0 }
@@ -98,6 +136,7 @@ function mcpCall(token, name, args) {
     }
     absorbDom(res2[2])
     absorbDom(res2[3])
+    var subInfo = res2[4] || null
     var domains = Object.keys(dmap).map(function (k) { return dmap[k] })
     domains.sort(function (x, y) { return (y.up + y.down) - (x.up + x.down) })
     domains = domains.slice(0, 5)
@@ -152,6 +191,7 @@ function mcpCall(token, name, args) {
       recent: recent,
       domains: domains,
       reject: reject,
+      sub: subInfo || undefined,
     })
   } catch (e) {
     respond(200, { ok: false, error: String((e && e.message) || e) })
