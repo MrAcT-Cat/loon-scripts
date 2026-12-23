@@ -126,6 +126,8 @@ function fetchSub() {
       mcpCall(token, 'loon_request_top', { groupBy: 'domain', orderBy: 'uploadBytes', limit: 5 }),
       mcpCall(token, 'loon_request_top', { groupBy: 'domain', orderBy: 'downloadBytes', limit: 5 }),
       fetchSub(),
+      mcpCall(token, 'loon_request_top', { groupBy: 'node', since: new Date(midnight).toISOString(), orderBy: 'uploadBytes', limit: 50 }),
+      mcpCall(token, 'loon_request_top', { groupBy: 'node', since: new Date(midnight).toISOString(), orderBy: 'downloadBytes', limit: 50 }),
     ])
     function statPair(s) {
       if (!s || s.error) return { up: 0, down: 0, count: 0 }
@@ -150,6 +152,31 @@ function fetchSub() {
     absorbDom(res2[2])
     absorbDom(res2[3])
     var subInfo = res2[4] || null
+    // 今日直连 / 代理拆分：groupBy=node 的最终节点（DIRECT=直连，REJECT 不计，其余算代理）
+    var nmap = {}
+    function absorbNode(r) {
+      if (!r || r.error) return
+      var items = r.items || []
+      for (var ni = 0; ni < items.length; ni++) {
+        var it = items[ni]
+        var k = String(it.key == null ? '' : it.key)
+        if (!k) continue
+        var e = nmap[k] || (nmap[k] = { up: 0, down: 0 })
+        e.up = Math.max(e.up, Number(it.uploadBytes) || 0)
+        e.down = Math.max(e.down, Number(it.downloadBytes) || 0)
+      }
+    }
+    absorbNode(res2[5])
+    absorbNode(res2[6])
+    var tDirect = 0, tProxy = 0
+    Object.keys(nmap).forEach(function (k) {
+      var e = nmap[k]
+      var bb = e.up + e.down
+      if (k === 'DIRECT') tDirect += bb
+      else if (k !== 'REJECT') tProxy += bb
+    })
+    today.direct = tDirect
+    today.proxy = tProxy
     var domains = Object.keys(dmap).map(function (k) { return dmap[k] })
     domains.sort(function (x, y) { return (y.up + y.down) - (x.up + x.down) })
     domains = domains.slice(0, 5)
