@@ -82,6 +82,18 @@ function mcpCall(token, name, args) {
     var total = { up: 0, down: 0 }
     for (var j = 0; j < groups.length; j++) { total.up += groups[j].up; total.down += groups[j].down }
 
+    // 策略组图标：Loon 配置里的 img-url（DIRECT / REJECT 是内置策略，没有配置，视图里用 SF Symbol）
+    var names = groups.map(function (g) { return g.key }).filter(function (k) { return k !== 'DIRECT' && k !== 'REJECT' })
+    if (names.length) {
+      var icons = await Promise.all(names.map(function (k) { return mcpCall(token, 'loon_policy_get', { group: k, limit: 1 }) }))
+      for (var n = 0; n < names.length; n++) {
+        var cfg = icons[n] && icons[n].config ? String(icons[n].config) : ''
+        var m = cfg.match(/img-url\s*=\s*([^,\s]+)/)
+        if (!m) continue
+        for (var q = 0; q < groups.length; q++) if (groups[q].key === names[n]) groups[q].icon = m[1]
+      }
+    }
+
     respond(200, {
       ok: true,
       t: Date.now(),
