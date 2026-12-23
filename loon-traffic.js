@@ -1,6 +1,6 @@
-// loon-traffic.js — Loon 流量统计面板的数据端（跑在 Loon 里）
-// 由插件拦截 http://1.1.1.1/loon-traffic/data 触发；用 $httpClient 调本机 MCP（loon_request_stats）
-// 把「直连 / 代理 / 拒绝」的字节汇总成 JSON 回给 Scripting 小组件。
+// loon-traffic.js — Loon 流量统计（策略组排行）的数据端（跑在 Loon 里）
+// 由插件拦截 http://1.1.1.1/loon-traffic/data 触发；用 $httpClient 调本机 MCP 的 loon_request_top，
+// 按 policy（policyPath 第一段 = 策略组/DIRECT/REJECT）汇总累计字节，排行后以 JSON 回给 Scripting 小组件。
 // token 来自插件 [Argument] token（$argument.token），不写进本文件。
 
 var MCP_URL = 'http://127.0.0.1:9270/mcp'
@@ -15,12 +15,9 @@ function respond(status, obj) {
   })
 }
 
-function mcpStats(token, args) {
+function mcpCall(token, name, args) {
   return new Promise(function (resolve) {
-    var body = JSON.stringify({
-      jsonrpc: '2.0', id: 1, method: 'tools/call',
-      params: { name: 'loon_request_stats', arguments: args || {} },
-    })
+    var body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: name, arguments: args || {} } })
     $httpClient.post({
       url: MCP_URL,
       timeout: 8000,
@@ -48,36 +45,51 @@ function mcpStats(token, args) {
   })
 }
 
-function bucket(s) {
-  return { up: Number(s.uploadBytes) || 0, down: Number(s.downloadBytes) || 0, count: Number(s.count) || 0 }
-}
-
 ;(async function () {
   try {
     var token = ($argument && $argument.token) || ''
     if (!token) {
       return respond(200, { ok: false, error: 'no_token', message: '在 Loon → 插件 → Loon 流量统计 里填 MCP Token' })
     }
-    var all = await Promise.all([
-      mcpStats(token, {}),
-      mcpStats(token, { policy: 'DIRECT' }),
-      mcpStats(token, { policy: 'REJECT' }),
+    // 分别按上传、下载各取一次 top（limit 50），合并 key，避免某些组只出现在一个排序里
+    var res = await Promise.all([
+      mcpCall(token, 'loon_request_top', { groupBy: 'policy', orderBy: 'uploadBytes', limit: 50 }),
+      mcpCall(token, 'loon_request_top', { groupBy: 'policy', orderBy: 'downloadBytes', limit: 50 }),
     ])
-    var total = all[0], direct = all[1], reject = all[2]
-    if (total.error) return respond(200, { ok: false, error: total.error, message: '读取 Loon 请求统计失败：' + total.error })
-    var T = bucket(total)
-    var D = direct.error ? { up: 0, down: 0, count: 0 } : bucket(direct)
-    var R = reject.error ? { up: 0, down: 0, count: 0 } : bucket(reject)
-    var P = {
-      up: Math.max(0, T.up - D.up - R.up),
-      down: Math.max(0, T.down - D.down - R.down),
-      count: Math.max(0, T.count - D.count - R.count),
+    var a = res[0], b = res[1]
+    if (a.error && b.error) return respond(200, { ok: false, error: a.error, message: '读取 Loon 请求统计失败：' + a.error })
+
+    var map = {}
+    function absorb(r) {
+      if (!r || r.error) return
+      var items = r.items || []
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i]
+        var k = String(it.key == null ? '' : it.key)
+        if (!k) continue
+        var e = map[k] || (map[k] = { key: k, up: 0, down: 0, count: 0 })
+        e.up = Math.max(e.up, Number(it.uploadBytes) || 0)
+        e.down = Math.max(e.down, Number(it.downloadBytes) || 0)
+        e.count = Math.max(e.count, Number(it.count) || 0)
+      }
     }
+    absorb(a)
+    absorb(b)
+
+    var groups = Object.keys(map).map(function (k) { return map[k] })
+    groups.sort(function (x, y) { return (y.up + y.down) - (x.up + x.down) })
+
+    var total = { up: 0, down: 0 }
+    for (var j = 0; j < groups.length; j++) { total.up += groups[j].up; total.down += groups[j].down }
+
     respond(200, {
-      ok: true, t: Date.now(), neId: total.neId || 0,
-      total: T, direct: D, proxy: P, reject: R,
-      statuses: total.statuses || {},
-      types: total.types || {},
+      ok: true,
+      t: Date.now(),
+      neId: (a && a.neId) || (b && b.neId) || 0,
+      count: (a && a.count) || (b && b.count) || 0,
+      groupCount: groups.length,
+      total: total,
+      groups: groups,
     })
   } catch (e) {
     respond(200, { ok: false, error: String((e && e.message) || e) })
