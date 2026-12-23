@@ -55,8 +55,16 @@ function mcpCall(token, name, args) {
     var res = await Promise.all([
       mcpCall(token, 'loon_request_top', { groupBy: 'policy', orderBy: 'uploadBytes', limit: 50 }),
       mcpCall(token, 'loon_request_top', { groupBy: 'policy', orderBy: 'downloadBytes', limit: 50 }),
+      mcpCall(token, 'loon_policy_list', { limit: 100 }),
     ])
-    var a = res[0], b = res[1]
+    var a = res[0], b = res[1], pol = res[2]
+    var available = []
+    if (pol && !pol.error && pol.items) {
+      for (var p = 0; p < pol.items.length; p++) {
+        var pn = pol.items[p] && pol.items[p].name
+        if (pn) available.push(String(pn))
+      }
+    }
     if (a.error && b.error) return respond(200, { ok: false, error: a.error, message: '读取 Loon 请求统计失败：' + a.error })
 
     var map = {}
@@ -102,6 +110,7 @@ function mcpCall(token, name, args) {
       groupCount: groups.length,
       total: total,
       groups: groups,
+      available: available,
     })
   } catch (e) {
     respond(200, { ok: false, error: String((e && e.message) || e) })
