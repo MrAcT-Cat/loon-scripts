@@ -1,6 +1,8 @@
-// loon-traffic.js — Loon 流量统计（策略组排行）的数据端（跑在 Loon 里）
-// 由插件拦截 http://1.1.1.1/loon-traffic/data 触发；用 $httpClient 调本机 MCP 的 loon_request_top，
-// 按 policy（policyPath 第一段 = 策略组/DIRECT/REJECT）汇总累计字节，排行后以 JSON 回给 Scripting 小组件。
+// loon-traffic.js — Loon 流量统计的数据端（跑在 Loon 里）
+// 插件拦截 http://1.1.1.1/loon-traffic/data：
+//   · 不带参数 → 主数据：策略组排行 + 今日/近1h + 订阅 + VPN 运行状态 + 今日 Top 域名/规则/规则集
+//                + 节点排行 + 今日分时（每小时）
+//   · ?policy=<策略组名> → 该策略组详情：今日/近1h/累计统计 + 今日 Top 域名/规则 + 节点分布
 // token 来自插件 [Argument] token（$argument.token），不写进本文件。
 
 var MCP_URL = 'http://127.0.0.1:9270/mcp'
@@ -95,17 +97,115 @@ function fetchSub() {
   })
 }
 
+function num(v) {
+  var n = Number(v)
+  return isFinite(n) ? n : 0
+}
+
+function queryParam(url, name) {
+  try {
+    var s = String(url || '')
+    var i = s.indexOf('?')
+    if (i < 0) return ''
+    var parts = s.slice(i + 1).split('#')[0].split('&')
+    for (var k = 0; k < parts.length; k++) {
+      var kv = parts[k].split('=')
+      if (decodeURIComponent(kv[0] || '') === name) return decodeURIComponent((kv.slice(1).join('=') || '').replace(/\+/g, ' '))
+    }
+  } catch (e) {}
+  return ''
+}
+
+// 把 loon_request_top 的结果合并进 map（upload/download 两路排序结果取较大值）
+function absorbTop(map, r) {
+  if (!r || r.error) return
+  var items = r.items || []
+  for (var i = 0; i < items.length; i++) {
+    var it = items[i]
+    var k = String(it.key == null ? '' : it.key)
+    if (!k) continue
+    var e = map[k] || (map[k] = { key: k, up: 0, down: 0, count: 0, failed: 0, avgMs: 0 })
+    e.up = Math.max(e.up, num(it.uploadBytes))
+    e.down = Math.max(e.down, num(it.downloadBytes))
+    e.count = Math.max(e.count, num(it.count))
+    e.failed = Math.max(e.failed, num(it.failed))
+    e.avgMs = Math.max(e.avgMs, num(it.avgDurationMs))
+  }
+}
+
+function topArr(map, n) {
+  var arr = Object.keys(map).map(function (k) { return map[k] })
+  arr.sort(function (x, y) { return (y.up + y.down) - (x.up + x.down) })
+  return arr.slice(0, n)
+}
+
+function statPair(s) {
+  if (!s || s.error) return { up: 0, down: 0, count: 0, failed: 0, avgMs: 0 }
+  return {
+    up: num(s.uploadBytes),
+    down: num(s.downloadBytes),
+    count: num(s.count),
+    failed: num(s.failed),
+    avgMs: Math.round(num(s.avgDurationMs)),
+  }
+}
+
+// 单个策略组详情（?policy=xxx）
+async function respondDetail(token, policy, iso) {
+  var r = await Promise.all([
+    mcpCall(token, 'loon_request_stats', { policy: policy, since: iso }),
+    mcpCall(token, 'loon_request_stats', { policy: policy, since: '1h' }),
+    mcpCall(token, 'loon_request_stats', { policy: policy }),
+    mcpCall(token, 'loon_request_top', { groupBy: 'domain', policy: policy, since: iso, orderBy: 'downloadBytes', limit: 20 }),
+    mcpCall(token, 'loon_request_top', { groupBy: 'domain', policy: policy, since: iso, orderBy: 'uploadBytes', limit: 20 }),
+    mcpCall(token, 'loon_request_top', { groupBy: 'rule', policy: policy, since: iso, orderBy: 'downloadBytes', limit: 20 }),
+    mcpCall(token, 'loon_request_top', { groupBy: 'rule', policy: policy, since: iso, orderBy: 'uploadBytes', limit: 20 }),
+    mcpCall(token, 'loon_request_top', { groupBy: 'node', policy: policy, orderBy: 'downloadBytes', limit: 20 }),
+    mcpCall(token, 'loon_request_top', { groupBy: 'node', policy: policy, orderBy: 'uploadBytes', limit: 20 }),
+  ])
+  if (r[0] && r[0].error && r[1] && r[1].error) {
+    return respond(200, { ok: false, policy: policy, error: r[0].error, message: '读取策略组详情失败：' + r[0].error })
+  }
+  var dm = {}, rm = {}, nm = {}
+  absorbTop(dm, r[3]); absorbTop(dm, r[4])
+  absorbTop(rm, r[5]); absorbTop(rm, r[6])
+  absorbTop(nm, r[7]); absorbTop(nm, r[8])
+  respond(200, {
+    ok: true,
+    policy: policy,
+    t: Date.now(),
+    today: statPair(r[0]),
+    recent: statPair(r[1]),
+    all: statPair(r[2]),
+    todayDomains: topArr(dm, 8),
+    todayRules: topArr(rm, 8),
+    nodes: topArr(nm, 8),
+  })
+}
+
 ;(async function () {
   try {
     var token = ($argument && $argument.token) || ''
     if (!token) {
       return respond(200, { ok: false, error: 'no_token', message: '在 Loon → 插件 → Loon 流量统计 里填 MCP Token' })
     }
-    // 所有数据一次并发（原来分 3 轮串行，小组件刷新要等 3 个来回，快点回来）
     var now = new Date()
     var midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
     var iso = new Date(midnight).toISOString()
-    var r = await Promise.all([
+    var reqUrl = (typeof $request !== 'undefined' && $request && $request.url) ? String($request.url) : ''
+    var policyQ = queryParam(reqUrl, 'policy')
+    if (policyQ) return await respondDetail(token, policyQ, iso)
+
+    // 今日分时：0 点起每小时一个窗口（当前小时截到 now）
+    var hourNow = now.getHours()
+    var hourCalls = []
+    for (var hh = 0; hh <= hourNow; hh++) {
+      var hs = new Date(midnight + hh * 3600000)
+      var he = hh === hourNow ? now : new Date(midnight + (hh + 1) * 3600000)
+      hourCalls.push(mcpCall(token, 'loon_request_stats', { since: hs.toISOString(), until: he.toISOString() }))
+    }
+
+    var baseCalls = [
       mcpCall(token, 'loon_request_top', { groupBy: 'policy', orderBy: 'uploadBytes', limit: 50 }),
       mcpCall(token, 'loon_request_top', { groupBy: 'policy', orderBy: 'downloadBytes', limit: 50 }),
       mcpCall(token, 'loon_policy_list', { limit: 100 }),
@@ -120,21 +220,37 @@ function fetchSub() {
       mcpCall(token, 'loon_request_top', { groupBy: 'node', since: '1h', orderBy: 'downloadBytes', limit: 50 }),
       mcpCall(token, 'loon_request_top', { groupBy: 'node', orderBy: 'uploadBytes', limit: 50 }),
       mcpCall(token, 'loon_request_top', { groupBy: 'node', orderBy: 'downloadBytes', limit: 50 }),
-    ])
+      mcpCall(token, 'loon_status', {}),
+      mcpCall(token, 'loon_request_top', { groupBy: 'domain', since: iso, orderBy: 'downloadBytes', limit: 20 }),
+      mcpCall(token, 'loon_request_top', { groupBy: 'domain', since: iso, orderBy: 'uploadBytes', limit: 20 }),
+      mcpCall(token, 'loon_request_top', { groupBy: 'rule', since: iso, orderBy: 'downloadBytes', limit: 20 }),
+      mcpCall(token, 'loon_request_top', { groupBy: 'rule', since: iso, orderBy: 'uploadBytes', limit: 20 }),
+      mcpCall(token, 'loon_request_top', { groupBy: 'subscription', since: iso, orderBy: 'downloadBytes', limit: 20 }),
+      mcpCall(token, 'loon_request_top', { groupBy: 'subscription', since: iso, orderBy: 'uploadBytes', limit: 20 }),
+    ]
+    var HOUR_START = baseCalls.length
+    var r = await Promise.all(baseCalls.concat(hourCalls))
+
     var a = r[0], b = r[1], pol = r[2]
     var available = []
+    var policies = []
     if (pol && !pol.error && pol.items) {
       for (var p = 0; p < pol.items.length; p++) {
-        var pn = pol.items[p] && pol.items[p].name
-        if (pn) available.push(String(pn))
+        var pi = pol.items[p]
+        if (!pi || !pi.name) continue
+        var pnm = String(pi.name)
+        available.push(pnm)
+        var pinfo = { name: pnm }
+        if (pi.type) pinfo.type = String(pi.type)
+        if (pi.selected) pinfo.selected = String(pi.selected)
+        if (typeof pi.count === 'number') pinfo.count = pi.count
+        policies.push(pinfo)
       }
     }
+    var pMap = {}
+    for (var qi = 0; qi < policies.length; qi++) pMap[policies[qi].name] = policies[qi]
     if (a && a.error && b && b.error) return respond(200, { ok: false, error: a.error, message: '读取 Loon 请求统计失败：' + a.error })
 
-    function statPair(s) {
-      if (!s || s.error) return { up: 0, down: 0, count: 0 }
-      return { up: Number(s.uploadBytes) || 0, down: Number(s.downloadBytes) || 0, count: Number(s.count) || 0 }
-    }
     var today = statPair(r[3])
     var recent = statPair(r[4])
     var dmap = {}
@@ -164,19 +280,23 @@ function fetchSub() {
           var it = items[ni]
           var k = String(it.key == null ? '' : it.key)
           if (!k) continue
-          var e = nm[k] || (nm[k] = { up: 0, down: 0 })
-          e.up = Math.max(e.up, Number(it.uploadBytes) || 0)
-          e.down = Math.max(e.down, Number(it.downloadBytes) || 0)
+          var e = nm[k] || (nm[k] = { key: k, up: 0, down: 0, count: 0, failed: 0, avgMs: 0 })
+          e.up = Math.max(e.up, num(it.uploadBytes))
+          e.down = Math.max(e.down, num(it.downloadBytes))
+          e.count = Math.max(e.count, num(it.count))
+          e.failed = Math.max(e.failed, num(it.failed))
+          e.avgMs = Math.max(e.avgMs, num(it.avgDurationMs))
         }
       }
       ab(ra); ab(rb)
-      var out = { direct: 0, proxy: 0, proxyUp: 0, proxyDown: 0 }
+      var out = { direct: 0, proxy: 0, proxyUp: 0, proxyDown: 0, list: [] }
       Object.keys(nm).forEach(function (k) {
         var e = nm[k]
         var bb = e.up + e.down
         if (k === 'DIRECT') out.direct += bb
-        else if (k.indexOf('REJECT') !== 0) { out.proxy += bb; out.proxyUp += e.up; out.proxyDown += e.down }
+        else if (k.indexOf('REJECT') !== 0) { out.proxy += bb; out.proxyUp += e.up; out.proxyDown += e.down; out.list.push(e) }
       })
+      out.list.sort(function (x, y) { return (y.up + y.down) - (x.up + x.down) })
       return out
     }
     // 近 1 小时、累计的节点分布（只为了算「代理」口径的合计/近1时）
@@ -203,10 +323,12 @@ function fetchSub() {
         var it = items[i]
         var k = String(it.key == null ? '' : it.key)
         if (!k) continue
-        var e = map[k] || (map[k] = { key: k, up: 0, down: 0, count: 0 })
+        var e = map[k] || (map[k] = { key: k, up: 0, down: 0, count: 0, failed: 0, avgMs: 0 })
         e.up = Math.max(e.up, Number(it.uploadBytes) || 0)
         e.down = Math.max(e.down, Number(it.downloadBytes) || 0)
         e.count = Math.max(e.count, Number(it.count) || 0)
+        e.failed = Math.max(e.failed, num(it.failed))
+        e.avgMs = Math.max(e.avgMs, num(it.avgDurationMs))
       }
     }
     absorb(a)
@@ -286,19 +408,60 @@ function fetchSub() {
     for (var gi = 0; gi < groups.length; gi++) {
       if (!groups[gi].icon && iconMap[groups[gi].key]) groups[gi].icon = iconMap[groups[gi].key]
     }
+    // 透传策略组当前选中的子策略 / 类型（loon_policy_list 的 selected / type）
+    for (var pg = 0; pg < groups.length; pg++) {
+      var pinf = pMap[groups[pg].key]
+      if (pinf) {
+        if (pinf.selected) groups[pg].selected = pinf.selected
+        if (pinf.type) groups[pg].type = pinf.type
+      }
+    }
     // available 里没流量的策略组也补进来（0 值，带图标），客户端可以灰显列出
     for (var avi = 0; avi < available.length; avi++) {
       var an = available[avi]
       if (an === 'DIRECT' || an === 'REJECT') continue
       var found = false
       for (var gj = 0; gj < groups.length; gj++) if (groups[gj].key === an) { found = true; break }
-      if (!found) groups.push({ key: an, up: 0, down: 0, count: 0, icon: iconMap[an] })
+      if (!found) {
+        var zero = { key: an, up: 0, down: 0, count: 0, icon: iconMap[an] }
+        if (pMap[an] && pMap[an].selected) zero.selected = pMap[an].selected
+        if (pMap[an] && pMap[an].type) zero.type = pMap[an].type
+        groups.push(zero)
+      }
     }
     // 不是策略组但会出现在 policy 里的条目（如 [Proxy] 节点 Tailscale）：内置兜底图标
     // sf:<SF Symbol 名> 由 Scripting 视图当系统图标渲染
     var EXTRA_ICONS = { 'Tailscale': 'builtin:tailscale' }
     for (var eg = 0; eg < groups.length; eg++) {
       if (!groups[eg].icon && EXTRA_ICONS[groups[eg].key]) groups[eg].icon = EXTRA_ICONS[groups[eg].key]
+    }
+
+    // 今日 Top 域名 / 规则 / 规则集（订阅）
+    var tdMap = {}, trMap = {}, tsMap = {}
+    absorbTop(tdMap, r[15]); absorbTop(tdMap, r[16])
+    absorbTop(trMap, r[17]); absorbTop(trMap, r[18])
+    absorbTop(tsMap, r[19]); absorbTop(tsMap, r[20])
+
+    // 今日分时
+    var hours = []
+    for (var hi = 0; hi <= hourNow; hi++) {
+      var hr = r[HOUR_START + hi]
+      if (hr && !hr.error) hours.push({ h: hi, up: num(hr.uploadBytes), down: num(hr.downloadBytes), count: num(hr.count) })
+      else hours.push({ h: hi, up: 0, down: 0, count: 0 })
+    }
+
+    // VPN 运行状态（loon_status）
+    var st = r[14]
+    var status
+    if (st && !st.error) {
+      status = {
+        startedAt: num(st.startedAt),
+        uptimeSeconds: num(st.uptimeSeconds),
+        flowMode: st.flowMode ? String(st.flowMode) : '',
+        activeProfile: st.activeProfile ? String(st.activeProfile) : '',
+        connections: st.connections ? { total: num(st.connections.total), proxy: num(st.connections.proxy), direct: num(st.connections.direct), reject: num(st.connections.reject) } : undefined,
+        traffic: st.traffic ? { totalBytes: num(st.traffic.totalBytes), proxyBytes: num(st.traffic.proxyBytes), directBytes: num(st.traffic.directBytes) } : undefined,
+      }
     }
 
     respond(200, {
@@ -310,6 +473,7 @@ function fetchSub() {
       total: total,
       groups: groups,
       available: available,
+      policies: policies,
       today: today,
       recent: recent,
       domains: domains,
@@ -319,6 +483,12 @@ function fetchSub() {
       directRecent: directRecent,
       directTotal: directTotal,
       sub: subInfo || undefined,
+      status: status,
+      todayDomains: topArr(tdMap, 8),
+      todayRules: topArr(trMap, 8),
+      todaySubs: topArr(tsMap, 8),
+      nodeTop: splitAll.list.slice(0, 10),
+      hours: hours,
     })
   } catch (e) {
     respond(200, { ok: false, error: String((e && e.message) || e) })
