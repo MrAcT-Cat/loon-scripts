@@ -364,6 +364,9 @@ async function respondDetail(token, policy, iso) {
           if (nb > bestBytes) { bestBytes = nb; bestNode = nk }
         }
       }
+      // 保留策略组原始总量（含最终节点是 DIRECT / REJECT 的部分），客户端可在行里展示
+      g.rawUp = Number(g.up) || 0
+      g.rawDown = Number(g.down) || 0
       g.up = pu
       g.down = pd
       if (bestNode) { g.node = bestNode; g.nodeBytes = bestBytes }
