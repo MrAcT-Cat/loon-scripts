@@ -251,16 +251,48 @@ function fetchSub() {
     var total = { up: 0, down: 0 }
     for (var j = 0; j < groups.length; j++) { total.up += groups[j].up; total.down += groups[j].down }
 
-    // 策略组图标：Loon 配置里的 img-url
+    // 策略组图标：Loon 配置里的 img-url；用 Loon 的 $persistentStore 缓存 6 小时（过期才批量调 loon_policy_get）
+    var ICON_KEY = 'loon-traffic.icons.v1'
+    var ICON_TTL = 6 * 3600 * 1000
+    var iconMap = {}
+    var iconTs = 0
+    try {
+      if (typeof $persistentStore !== 'undefined' && $persistentStore && $persistentStore.read) {
+        var rawIcons = $persistentStore.read(ICON_KEY)
+        if (rawIcons) {
+          var parsedIcons = JSON.parse(String(rawIcons))
+          if (parsedIcons && parsedIcons.map) { iconMap = parsedIcons.map; iconTs = Number(parsedIcons.t) || 0 }
+        }
+      }
+    } catch (e) {}
     var names = groups.map(function (g) { return g.key })
-    if (names.length) {
-      var icons = await Promise.all(names.map(function (k) { return mcpCall(token, 'loon_policy_get', { group: k, limit: 1 }) }))
-      for (var n = 0; n < names.length; n++) {
+    var allNames = names.slice()
+    for (var ai = 0; ai < available.length; ai++) if (allNames.indexOf(available[ai]) < 0) allNames.push(available[ai])
+    var iconStale = (Date.now() - iconTs) > ICON_TTL
+    var need = allNames.filter(function (k) { return iconStale || iconMap[k] === undefined })
+    if (need.length) {
+      var icons = await Promise.all(need.map(function (k) { return mcpCall(token, 'loon_policy_get', { group: k, limit: 1 }) }))
+      for (var n = 0; n < need.length; n++) {
         var cfg = icons[n] && icons[n].config ? String(icons[n].config) : ''
         var m = cfg.match(/img-url\s*=\s*([^,\s]+)/)
-        if (!m) continue
-        for (var q = 0; q < groups.length; q++) if (groups[q].key === names[n]) groups[q].icon = m[1]
+        if (m) iconMap[need[n]] = m[1]
       }
+      try {
+        if (typeof $persistentStore !== 'undefined' && $persistentStore && $persistentStore.write) {
+          $persistentStore.write(JSON.stringify({ t: Date.now(), map: iconMap }), ICON_KEY)
+        }
+      } catch (e) {}
+    }
+    for (var gi = 0; gi < groups.length; gi++) {
+      if (!groups[gi].icon && iconMap[groups[gi].key]) groups[gi].icon = iconMap[groups[gi].key]
+    }
+    // available 里没流量的策略组也补进来（0 值，带图标），客户端可以灰显列出
+    for (var avi = 0; avi < available.length; avi++) {
+      var an = available[avi]
+      if (an === 'DIRECT' || an === 'REJECT') continue
+      var found = false
+      for (var gj = 0; gj < groups.length; gj++) if (groups[gj].key === an) { found = true; break }
+      if (!found) groups.push({ key: an, up: 0, down: 0, count: 0, icon: iconMap[an] })
     }
     // 不是策略组但会出现在 policy 里的条目（如 [Proxy] 节点 Tailscale）：内置兜底图标
     // sf:<SF Symbol 名> 由 Scripting 视图当系统图标渲染
