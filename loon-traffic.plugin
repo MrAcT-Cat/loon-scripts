@@ -1,7 +1,7 @@
 #!name = Loon 流量统计
-#!desc = 给 Scripting「Loon 流量」小组件提供数据：拦截 http://1.1.1.1/loon-traffic/data，返回 Loon 保留请求记录里的策略组流量排行（累计），附今日/近 1 小时/最费域名/拦截数与机场订阅流量
+#!desc = 给 Scripting「Loon 流量」小组件提供数据：拦截 http://1.1.1.1/loon-traffic/data，返回 Loon 保留请求记录里的策略组流量排行（累计）+ 今日/近1小时/订阅 + 今日 Top 域名/规则/规则集 + 节点排行 + 今日分时 + VPN 运行状态；?policy=名字 返回该策略组详情
 #!author = MrAcT-Cat
-#!date = 2026-12-23
+#!date = 2026-12-24
 #!loon_version = 3.5.5(1034)
 #!tag = Loon 流量
 
