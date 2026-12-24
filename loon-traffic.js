@@ -227,6 +227,8 @@ async function respondDetail(token, policy, iso) {
       mcpCall(token, 'loon_request_top', { groupBy: 'rule', since: iso, orderBy: 'uploadBytes', limit: 20 }),
       mcpCall(token, 'loon_request_top', { groupBy: 'subscription', since: iso, orderBy: 'downloadBytes', limit: 20 }),
       mcpCall(token, 'loon_request_top', { groupBy: 'subscription', since: iso, orderBy: 'uploadBytes', limit: 20 }),
+      mcpCall(token, 'loon_memory', {}),
+      mcpCall(token, 'loon_request_stats', {}),
     ]
     var HOUR_START = baseCalls.length
     var r = await Promise.all(baseCalls.concat(hourCalls))
@@ -478,11 +480,24 @@ async function respondDetail(token, policy, iso) {
       }
     }
 
+    var memRes = r[21]
+    var statsAll = r[22]
+    var memory
+    if (memRes && !memRes.error) {
+      memory = { usedBytes: num(memRes.usedBytes), peakBytes: num(memRes.peakBytes), availableBytes: num(memRes.availableBytes) }
+    }
+    var activeCount
+    var allCount = 0
+    if (statsAll && !statsAll.error) {
+      allCount = num(statsAll.count)
+      if (statsAll.statuses) activeCount = num(statsAll.statuses.active)
+    }
+
     respond(200, {
       ok: true,
       t: Date.now(),
       neId: (a && a.neId) || (b && b.neId) || 0,
-      count: (a && a.count) || (b && b.count) || 0,
+      count: allCount || (a && a.count) || (b && b.count) || 0,
       groupCount: groups.length,
       total: total,
       groups: groups,
@@ -497,6 +512,8 @@ async function respondDetail(token, policy, iso) {
       directRecent: directRecent,
       directTotal: directTotal,
       directRule: directRule || undefined,
+      memory: memory,
+      active: activeCount,
       sub: subInfo || undefined,
       status: status,
       todayDomains: topArr(tdMap, 8),
