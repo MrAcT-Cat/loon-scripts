@@ -213,13 +213,40 @@ function fetchSub() {
     var groups = Object.keys(map).map(function (k) { return map[k] })
     groups.sort(function (x, y) { return (y.up + y.down) - (x.up + x.down) })
 
-    var total = { up: 0, down: 0 }
-    for (var j = 0; j < groups.length; j++) { total.up += groups[j].up; total.down += groups[j].down }
     var reject = 0
     for (var rj = 0; rj < groups.length; rj++) if (groups[rj].key === 'REJECT') reject = groups[rj].count
 
-    // 策略组图标：Loon 配置里的 img-url（DIRECT / REJECT 是内置策略，没有配置，视图里用 SF Symbol）
-    var names = groups.map(function (g) { return g.key }).filter(function (k) { return k !== 'DIRECT' && k !== 'REJECT' })
+    // 只算「代理」部分：每个策略组再按最终节点(node)拆一次，掉 DIRECT / REJECT* 的流量
+    // （像「全球直连」、或选到直连的「Final 兜底」代理量变 0 → 不参与排行）
+    var splitRes = await Promise.all(groups.map(function (g) {
+      if (g.key === 'DIRECT' || g.key === 'REJECT') return Promise.resolve(null)
+      return mcpCall(token, 'loon_request_top', { groupBy: 'node', policy: g.key, orderBy: 'downloadBytes', limit: 50 })
+    }))
+    for (var si = 0; si < groups.length; si++) {
+      var g = groups[si]
+      if (g.key === 'DIRECT' || g.key === 'REJECT') { g.up = 0; g.down = 0; continue }
+      var rr = splitRes[si]
+      var pu = 0, pd = 0
+      if (rr && !rr.error && rr.items) {
+        for (var ri = 0; ri < rr.items.length; ri++) {
+          var nit = rr.items[ri]
+          var nk = String(nit.key == null ? '' : nit.key)
+          if (nk === 'DIRECT' || nk.indexOf('REJECT') === 0) continue
+          pu += Number(nit.uploadBytes) || 0
+          pd += Number(nit.downloadBytes) || 0
+        }
+      }
+      g.up = pu
+      g.down = pd
+    }
+    groups = groups.filter(function (g) { return g.key !== 'DIRECT' && g.key !== 'REJECT' && (g.up + g.down) > 0 })
+    groups.sort(function (x, y) { return (y.up + y.down) - (x.up + x.down) })
+
+    var total = { up: 0, down: 0 }
+    for (var j = 0; j < groups.length; j++) { total.up += groups[j].up; total.down += groups[j].down }
+
+    // 策略组图标：Loon 配置里的 img-url
+    var names = groups.map(function (g) { return g.key })
     if (names.length) {
       var icons = await Promise.all(names.map(function (k) { return mcpCall(token, 'loon_policy_get', { group: k, limit: 1 }) }))
       for (var n = 0; n < names.length; n++) {
