@@ -289,11 +289,11 @@ async function respondDetail(token, policy, iso) {
         }
       }
       ab(ra); ab(rb)
-      var out = { direct: 0, proxy: 0, proxyUp: 0, proxyDown: 0, list: [] }
+      var out = { direct: 0, directUp: 0, directDown: 0, proxy: 0, proxyUp: 0, proxyDown: 0, list: [] }
       Object.keys(nm).forEach(function (k) {
         var e = nm[k]
         var bb = e.up + e.down
-        if (k === 'DIRECT') out.direct += bb
+        if (k === 'DIRECT') { out.direct += bb; out.directUp += e.up; out.directDown += e.down }
         else if (k.indexOf('REJECT') !== 0) { out.proxy += bb; out.proxyUp += e.up; out.proxyDown += e.down; out.list.push(e) }
       })
       out.list.sort(function (x, y) { return (y.up + y.down) - (x.up + x.down) })
@@ -304,6 +304,8 @@ async function respondDetail(token, policy, iso) {
     var splitRecent = nodeSplit(r[10], r[11])
     var splitAll = nodeSplit(r[12], r[13])
     today.direct = splitToday.direct
+    today.directUp = splitToday.directUp
+    today.directDown = splitToday.directDown
     today.proxy = splitToday.proxy
     today.proxyUp = splitToday.proxyUp
     today.proxyDown = splitToday.proxyDown
