@@ -101,13 +101,27 @@ function fetchSub() {
     if (!token) {
       return respond(200, { ok: false, error: 'no_token', message: '在 Loon → 插件 → Loon 流量统计 里填 MCP Token' })
     }
-    // 分别按上传、下载各取一次 top（limit 50），合并 key，避免某些组只出现在一个排序里
-    var res = await Promise.all([
+    // 所有数据一次并发（原来分 3 轮串行，小组件刷新要等 3 个来回，快点回来）
+    var now = new Date()
+    var midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+    var iso = new Date(midnight).toISOString()
+    var r = await Promise.all([
       mcpCall(token, 'loon_request_top', { groupBy: 'policy', orderBy: 'uploadBytes', limit: 50 }),
       mcpCall(token, 'loon_request_top', { groupBy: 'policy', orderBy: 'downloadBytes', limit: 50 }),
       mcpCall(token, 'loon_policy_list', { limit: 100 }),
+      mcpCall(token, 'loon_request_stats', { since: iso }),
+      mcpCall(token, 'loon_request_stats', { since: '1h' }),
+      mcpCall(token, 'loon_request_top', { groupBy: 'domain', orderBy: 'uploadBytes', limit: 5 }),
+      mcpCall(token, 'loon_request_top', { groupBy: 'domain', orderBy: 'downloadBytes', limit: 5 }),
+      fetchSub(),
+      mcpCall(token, 'loon_request_top', { groupBy: 'node', since: iso, orderBy: 'uploadBytes', limit: 50 }),
+      mcpCall(token, 'loon_request_top', { groupBy: 'node', since: iso, orderBy: 'downloadBytes', limit: 50 }),
+      mcpCall(token, 'loon_request_top', { groupBy: 'node', since: '1h', orderBy: 'uploadBytes', limit: 50 }),
+      mcpCall(token, 'loon_request_top', { groupBy: 'node', since: '1h', orderBy: 'downloadBytes', limit: 50 }),
+      mcpCall(token, 'loon_request_top', { groupBy: 'node', orderBy: 'uploadBytes', limit: 50 }),
+      mcpCall(token, 'loon_request_top', { groupBy: 'node', orderBy: 'downloadBytes', limit: 50 }),
     ])
-    var a = res[0], b = res[1], pol = res[2]
+    var a = r[0], b = r[1], pol = r[2]
     var available = []
     if (pol && !pol.error && pol.items) {
       for (var p = 0; p < pol.items.length; p++) {
@@ -115,26 +129,14 @@ function fetchSub() {
         if (pn) available.push(String(pn))
       }
     }
-    if (a.error && b.error) return respond(200, { ok: false, error: a.error, message: '读取 Loon 请求统计失败：' + a.error })
+    if (a && a.error && b && b.error) return respond(200, { ok: false, error: a.error, message: '读取 Loon 请求统计失败：' + a.error })
 
-    // 额外信息：今日（本机 0 点起）、近 1 小时、最费域名 Top5；拒绝（拦截）条数从策略组里取
-    var now = new Date()
-    var midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-    var res2 = await Promise.all([
-      mcpCall(token, 'loon_request_stats', { since: new Date(midnight).toISOString() }),
-      mcpCall(token, 'loon_request_stats', { since: '1h' }),
-      mcpCall(token, 'loon_request_top', { groupBy: 'domain', orderBy: 'uploadBytes', limit: 5 }),
-      mcpCall(token, 'loon_request_top', { groupBy: 'domain', orderBy: 'downloadBytes', limit: 5 }),
-      fetchSub(),
-      mcpCall(token, 'loon_request_top', { groupBy: 'node', since: new Date(midnight).toISOString(), orderBy: 'uploadBytes', limit: 50 }),
-      mcpCall(token, 'loon_request_top', { groupBy: 'node', since: new Date(midnight).toISOString(), orderBy: 'downloadBytes', limit: 50 }),
-    ])
     function statPair(s) {
       if (!s || s.error) return { up: 0, down: 0, count: 0 }
       return { up: Number(s.uploadBytes) || 0, down: Number(s.downloadBytes) || 0, count: Number(s.count) || 0 }
     }
-    var today = statPair(res2[0])
-    var recent = statPair(res2[1])
+    var today = statPair(r[3])
+    var recent = statPair(r[4])
     var dmap = {}
     function absorbDom(r) {
       if (!r || r.error) return
@@ -149,9 +151,9 @@ function fetchSub() {
         e.count = Math.max(e.count, Number(it.count) || 0)
       }
     }
-    absorbDom(res2[2])
-    absorbDom(res2[3])
-    var subInfo = res2[4] || null
+    absorbDom(r[5])
+    absorbDom(r[6])
+    var subInfo = r[7] || null
     // 按最终节点（groupBy=node）拆分：DIRECT=直连，REJECT* 不计，其余=代理
     function nodeSplit(ra, rb) {
       var nm = {}
@@ -178,15 +180,9 @@ function fetchSub() {
       return out
     }
     // 近 1 小时、累计的节点分布（只为了算「代理」口径的合计/近1时）
-    var res3 = await Promise.all([
-      mcpCall(token, 'loon_request_top', { groupBy: 'node', since: '1h', orderBy: 'uploadBytes', limit: 50 }),
-      mcpCall(token, 'loon_request_top', { groupBy: 'node', since: '1h', orderBy: 'downloadBytes', limit: 50 }),
-      mcpCall(token, 'loon_request_top', { groupBy: 'node', orderBy: 'uploadBytes', limit: 50 }),
-      mcpCall(token, 'loon_request_top', { groupBy: 'node', orderBy: 'downloadBytes', limit: 50 }),
-    ])
-    var splitToday = nodeSplit(res2[5], res2[6])
-    var splitRecent = nodeSplit(res3[0], res3[1])
-    var splitAll = nodeSplit(res3[2], res3[3])
+    var splitToday = nodeSplit(r[8], r[9])
+    var splitRecent = nodeSplit(r[10], r[11])
+    var splitAll = nodeSplit(r[12], r[13])
     today.direct = splitToday.direct
     today.proxy = splitToday.proxy
     today.proxyUp = splitToday.proxyUp
