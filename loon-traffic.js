@@ -519,7 +519,7 @@ async function respondDetail(token, policy, iso) {
       todayDomains: topArr(tdMap, 8),
       todayRules: topArr(trMap, 8),
       todaySubs: topArr(tsMap, 8),
-      nodeTop: splitAll.list.slice(0, 10),
+      nodeTop: splitAll.list.slice(0, 30),
       hours: hours,
     })
   } catch (e) {
