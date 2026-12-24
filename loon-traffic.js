@@ -389,6 +389,56 @@ async function respondDetail(token, policy, iso) {
     var total = { up: 0, down: 0 }
     for (var j = 0; j < groups.length; j++) { total.up += groups[j].up; total.down += groups[j].down }
 
+    // 节点延迟：对排行靠前的策略组测其主节点延迟（loon_benchmark_node），$persistentStore 缓存 10 分钟
+    var NODEMS_KEY = 'loon-traffic.nodems.v1'
+    var NODEMS_TTL = 10 * 60 * 1000
+    var msMap = {}
+    try {
+      if (typeof $persistentStore !== 'undefined' && $persistentStore && $persistentStore.read) {
+        var rawMs = $persistentStore.read(NODEMS_KEY)
+        if (rawMs) {
+          var parsedMs = JSON.parse(String(rawMs))
+          if (parsedMs && typeof parsedMs === 'object') msMap = parsedMs
+        }
+      }
+    } catch (e) {}
+    var targetNodes = []
+    for (var mg = 0; mg < groups.length && targetNodes.length < 8; mg++) {
+      var mgG = groups[mg]
+      if (!(mgG.up + mgG.down > 0) || !mgG.node) continue
+      if (targetNodes.indexOf(mgG.node) < 0) targetNodes.push(mgG.node)
+    }
+    var msDirty = false
+    var msNow = Date.now()
+    for (var tn = 0; tn < targetNodes.length; tn++) {
+      var tnName = targetNodes[tn]
+      var msEnt = msMap[tnName]
+      if (msEnt && (msNow - (Number(msEnt.t) || 0)) < NODEMS_TTL) continue
+      var bm = await mcpCall(token, 'loon_benchmark_node', { node: tnName })
+      if (bm && !bm.error && bm.result === 'success' && bm.results) {
+        var bv = bm.results[tnName]
+        if (!bv) { for (var bk in bm.results) { bv = bm.results[bk]; break } }
+        var bMatches = String(bv || '').match(/(\d+(?:\.\d+)?)\s*ms/g) || []
+        var bBest = 0
+        for (var bmi = 0; bmi < bMatches.length; bmi++) {
+          var bmv = parseFloat(bMatches[bmi])
+          if (bmv > 0 && (!bBest || bmv < bBest)) bBest = bmv
+        }
+        if (bBest) { msMap[tnName] = { ms: Math.round(bBest), t: msNow }; msDirty = true }
+      }
+    }
+    if (msDirty) {
+      try {
+        if (typeof $persistentStore !== 'undefined' && $persistentStore && $persistentStore.write) {
+          $persistentStore.write(JSON.stringify(msMap), NODEMS_KEY)
+        }
+      } catch (e) {}
+    }
+    for (var ag = 0; ag < groups.length; ag++) {
+      var agNode = groups[ag].node
+      if (agNode && msMap[agNode] && msMap[agNode].ms) groups[ag].nodeMs = msMap[agNode].ms
+    }
+
     // 策略组图标：Loon 配置里的 img-url；用 Loon 的 $persistentStore 缓存 6 小时（过期才批量调 loon_policy_get）
     var ICON_KEY = 'loon-traffic.icons.v1'
     var ICON_TTL = 6 * 3600 * 1000
