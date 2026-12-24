@@ -342,6 +342,15 @@ async function respondDetail(token, policy, iso) {
     var reject = 0
     for (var rj = 0; rj < groups.length; rj++) if (groups[rj].key === 'REJECT') reject = groups[rj].count
 
+    // 规则直连（policy 第一段直接是 DIRECT 的流量）：不属于任何策略组，单独给客户端补一行
+    var directRule = null
+    for (var dri = 0; dri < groups.length; dri++) {
+      if (groups[dri].key === 'DIRECT') {
+        directRule = { up: num(groups[dri].up), down: num(groups[dri].down), count: num(groups[dri].count) }
+        break
+      }
+    }
+
     // 只算「代理」部分：每个策略组再按最终节点(node)拆一次，掉 DIRECT / REJECT* 的流量
     // （像「全球直连」、或选到直连的「Final 兜底」代理量变 0 → 不参与排行）
     var splitRes = await Promise.all(groups.map(function (g) {
@@ -487,6 +496,7 @@ async function respondDetail(token, policy, iso) {
       proxyTotal: proxyTotal,
       directRecent: directRecent,
       directTotal: directTotal,
+      directRule: directRule || undefined,
       sub: subInfo || undefined,
       status: status,
       todayDomains: topArr(tdMap, 8),
