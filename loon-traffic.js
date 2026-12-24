@@ -235,7 +235,7 @@ function fetchSub() {
     }
     // 不是策略组但会出现在 policy 里的条目（如 [Proxy] 节点 Tailscale）：内置兜底图标
     // sf:<SF Symbol 名> 由 Scripting 视图当系统图标渲染
-    var EXTRA_ICONS = { 'Tailscale': 'sf:circle.grid.3x3.fill' }
+    var EXTRA_ICONS = { 'Tailscale': 'builtin:tailscale' }
     for (var eg = 0; eg < groups.length; eg++) {
       if (!groups[eg].icon && EXTRA_ICONS[groups[eg].key]) groups[eg].icon = EXTRA_ICONS[groups[eg].key]
     }
