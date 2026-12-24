@@ -189,6 +189,8 @@ function fetchSub() {
     today.proxyDown = splitToday.proxyDown
     var proxyRecent = splitRecent.proxy
     var proxyTotal = splitAll.proxy
+    var directRecent = splitRecent.direct
+    var directTotal = splitAll.direct
     var domains = Object.keys(dmap).map(function (k) { return dmap[k] })
     domains.sort(function (x, y) { return (y.up + y.down) - (x.up + x.down) })
     domains = domains.slice(0, 5)
@@ -242,7 +244,8 @@ function fetchSub() {
       g.down = pd
       if (bestNode) { g.node = bestNode; g.nodeBytes = bestBytes }
     }
-    groups = groups.filter(function (g) { return g.key !== 'DIRECT' && g.key !== 'REJECT' && (g.up + g.down) > 0 })
+    // 保留代理量为 0 的策略组（up/down=0），让客户端可以把它们置灰列出来
+    groups = groups.filter(function (g) { return g.key !== 'DIRECT' && g.key !== 'REJECT' })
     groups.sort(function (x, y) { return (y.up + y.down) - (x.up + x.down) })
 
     var total = { up: 0, down: 0 }
@@ -281,6 +284,8 @@ function fetchSub() {
       reject: reject,
       proxyRecent: proxyRecent,
       proxyTotal: proxyTotal,
+      directRecent: directRecent,
+      directTotal: directTotal,
       sub: subInfo || undefined,
     })
   } catch (e) {
