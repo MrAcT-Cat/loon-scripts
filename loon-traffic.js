@@ -389,7 +389,23 @@ async function respondDetail(token, policy, iso) {
     var total = { up: 0, down: 0 }
     for (var j = 0; j < groups.length; j++) { total.up += groups[j].up; total.down += groups[j].down }
 
-    // 节点延迟：对排行靠前的策略组测其主节点延迟（loon_benchmark_node），$persistentStore 缓存 10 分钟
+    // 当前选中链路 → 最终节点（如 GitHub → 日本优选 → 🇯🇵 日本 02 | SS | JP）
+    // pMap 来自 loon_policy_list：策略组有 selected，节点不在 pMap 里（就是终点）
+    function resolveCurNode(name, depth) {
+      if (!name || depth > 8) return ''
+      if (name === 'DIRECT' || name === 'REJECT') return ''
+      var p = pMap[name]
+      if (p && p.selected) return resolveCurNode(String(p.selected), depth + 1)
+      if (p) return ''
+      return String(name)
+    }
+    for (var cg = 0; cg < groups.length; cg++) {
+      var cn = ''
+      try { cn = resolveCurNode(groups[cg].key, 0) } catch (e) {}
+      if (cn) groups[cg].curNode = cn
+    }
+
+    // 节点延迟：对排行靠前的策略组测其当前节点延迟（loon_benchmark_node），$persistentStore 缓存 10 分钟
     var NODEMS_KEY = 'loon-traffic.nodems.v1'
     var NODEMS_TTL = 10 * 60 * 1000
     var msMap = {}
@@ -405,8 +421,9 @@ async function respondDetail(token, policy, iso) {
     var targetNodes = []
     for (var mg = 0; mg < groups.length && targetNodes.length < 8; mg++) {
       var mgG = groups[mg]
-      if (!(mgG.up + mgG.down > 0) || !mgG.node) continue
-      if (targetNodes.indexOf(mgG.node) < 0) targetNodes.push(mgG.node)
+      var mgNode = mgG.curNode || mgG.node
+      if (!(mgG.up + mgG.down > 0) || !mgNode) continue
+      if (targetNodes.indexOf(mgNode) < 0) targetNodes.push(mgNode)
     }
     var msDirty = false
     var msNow = Date.now()
@@ -435,7 +452,7 @@ async function respondDetail(token, policy, iso) {
       } catch (e) {}
     }
     for (var ag = 0; ag < groups.length; ag++) {
-      var agNode = groups[ag].node
+      var agNode = groups[ag].curNode || groups[ag].node
       if (agNode && msMap[agNode] && msMap[agNode].ms) groups[ag].nodeMs = msMap[agNode].ms
     }
 
