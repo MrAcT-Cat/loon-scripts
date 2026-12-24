@@ -226,18 +226,21 @@ function fetchSub() {
       var g = groups[si]
       if (g.key === 'DIRECT' || g.key === 'REJECT') { g.up = 0; g.down = 0; continue }
       var rr = splitRes[si]
-      var pu = 0, pd = 0
+      var pu = 0, pd = 0, bestNode = '', bestBytes = 0
       if (rr && !rr.error && rr.items) {
         for (var ri = 0; ri < rr.items.length; ri++) {
           var nit = rr.items[ri]
           var nk = String(nit.key == null ? '' : nit.key)
           if (nk === 'DIRECT' || nk.indexOf('REJECT') === 0) continue
+          var nb = (Number(nit.uploadBytes) || 0) + (Number(nit.downloadBytes) || 0)
           pu += Number(nit.uploadBytes) || 0
           pd += Number(nit.downloadBytes) || 0
+          if (nb > bestBytes) { bestBytes = nb; bestNode = nk }
         }
       }
       g.up = pu
       g.down = pd
+      if (bestNode) { g.node = bestNode; g.nodeBytes = bestBytes }
     }
     groups = groups.filter(function (g) { return g.key !== 'DIRECT' && g.key !== 'REJECT' && (g.up + g.down) > 0 })
     groups.sort(function (x, y) { return (y.up + y.down) - (x.up + x.down) })
