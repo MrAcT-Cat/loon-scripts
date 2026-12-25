@@ -229,6 +229,11 @@ async function respondDetail(token, policy, iso) {
       mcpCall(token, 'loon_request_top', { groupBy: 'subscription', since: iso, orderBy: 'uploadBytes', limit: 20 }),
       mcpCall(token, 'loon_memory', {}),
       mcpCall(token, 'loon_request_stats', {}),
+      // 今日 / 近 1 小时 按策略（规则命中入口）的流量，供小组件「统计范围」切换
+      mcpCall(token, 'loon_request_top', { groupBy: 'policy', since: iso, orderBy: 'uploadBytes', limit: 50 }),
+      mcpCall(token, 'loon_request_top', { groupBy: 'policy', since: iso, orderBy: 'downloadBytes', limit: 50 }),
+      mcpCall(token, 'loon_request_top', { groupBy: 'policy', since: '1h', orderBy: 'uploadBytes', limit: 50 }),
+      mcpCall(token, 'loon_request_top', { groupBy: 'policy', since: '1h', orderBy: 'downloadBytes', limit: 50 }),
     ]
     var HOUR_START = baseCalls.length
     var r = await Promise.all(baseCalls.concat(hourCalls))
@@ -519,6 +524,33 @@ async function respondDetail(token, policy, iso) {
       if (!groups[eg].icon && EXTRA_ICONS[groups[eg].key]) groups[eg].icon = EXTRA_ICONS[groups[eg].key]
     }
 
+    // 今日 / 近 1 小时 按策略的流量（规则命中入口）：loon_request_top groupBy=policy since
+    var polTodayMap = {}, polHourMap = {}
+    function absorbPolMap(t, r1, r2) {
+      var arr = [r1, r2]
+      for (var ai2 = 0; ai2 < arr.length; ai2++) {
+        var rr2 = arr[ai2]
+        if (!rr2 || rr2.error) continue
+        var its = rr2.items || []
+        for (var ii2 = 0; ii2 < its.length; ii2++) {
+          var it2 = its[ii2]
+          var k2 = String(it2.key == null ? '' : it2.key)
+          if (!k2) continue
+          var e2 = t[k2] || (t[k2] = { up: 0, down: 0 })
+          e2.up = Math.max(e2.up, num(it2.uploadBytes))
+          e2.down = Math.max(e2.down, num(it2.downloadBytes))
+        }
+      }
+    }
+    absorbPolMap(polTodayMap, r[23], r[24])
+    absorbPolMap(polHourMap, r[25], r[26])
+    for (var tg = 0; tg < groups.length; tg++) {
+      var tv = polTodayMap[groups[tg].key]
+      if (tv) { groups[tg].todayUp = tv.up; groups[tg].todayDown = tv.down }
+      var hv = polHourMap[groups[tg].key]
+      if (hv) { groups[tg].hourUp = hv.up; groups[tg].hourDown = hv.down }
+    }
+
     // 今日 Top 域名 / 规则 / 规则集（订阅）
     var tdMap = {}, trMap = {}, tsMap = {}
     absorbTop(tdMap, r[15]); absorbTop(tdMap, r[16])
@@ -575,7 +607,11 @@ async function respondDetail(token, policy, iso) {
       domains: domains,
       reject: reject,
       proxyRecent: proxyRecent,
+      proxyRecentUp: splitRecent.proxyUp,
+      proxyRecentDown: splitRecent.proxyDown,
       proxyTotal: proxyTotal,
+      proxyUp: splitAll.proxyUp,
+      proxyDown: splitAll.proxyDown,
       directRecent: directRecent,
       directTotal: directTotal,
       directRule: directRule || undefined,
