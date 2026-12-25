@@ -6,11 +6,11 @@
 #!loon_version = 3.5.1(983)
 #!icon = https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/x-adblock/icon.png
 #!tag = 去广告
-#!version = 1.0.1
+#!version = 1.0.2
 
 [Script]
 response if ${url} ~= /^https?:\/\/(?:[\w-]+\.)*(?:x|twitter)\.com\/(?:i\/api\/)?graphql\//i then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/x-adblock/strip-ads.js") with requires_body=true, timeout=20, tag="X 时间线去广告"
 request if ${url} ~= /^https?:\/\/(?:[\w-]+\.)*(?:x|twitter)\.com\/1\.1\/promoted_content\//i then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/x-adblock/block-logs.js") with timeout=10, tag="X 广告日志拦截"
 
 [Mitm]
-hostname = x.com, api.x.com, api.twitter.com, twitter.com
+hostname = x.com
