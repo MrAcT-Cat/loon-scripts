@@ -20,6 +20,13 @@ Loon 插件集合。
 - `tg-link-redirect.js` — 跳转脚本：https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/tg-link-redirect.js
   点开 t.me / telegram.me / telegram.dog 直接 302 到客户端（纯 Rewrite 实现，不下载脚本、不依赖「脚本」开关；需 Loon ≥ 3.5.1(978) + MitM + 复写开关）
 
+## X / Twitter 去广告
+
+- `x-adblock/x-adblock.plugin` — 插件地址：https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/x-adblock/x-adblock.plugin
+- `x-adblock/strip-ads.js` — GraphQL 响应剥离推广条目（entry_id 以 promoted 开头 / 含 promoted_metadata 等键）
+- `x-adblock/block-logs.js` — 拦截 /1.1/promoted_content/ 广告上报
+  网页版与 App 都有效（两端同一套 GraphQL 接口）；开屏/插屏广告与非 graphql 渠道管不到。需开启 MITM 与脚本。
+
 ## Loon 流量统计
 
 - `loon-traffic.plugin` — 插件地址：https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/loon-traffic.plugin
