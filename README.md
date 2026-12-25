@@ -25,7 +25,7 @@ Loon 插件集合。
 - `x-adblock/x-adblock.plugin` — 插件地址：https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/x-adblock/x-adblock.plugin
 - `x-adblock/strip-ads.js` — GraphQL 响应剥离推广条目（entry_id 以 promoted 开头 / 含 promoted_metadata 等键）
 - `x-adblock/block-logs.js` — 拦截 /1.1/promoted_content/ 广告上报
-  网页版与 App 都有效（两端同一套 GraphQL 接口）；开屏/插屏广告与非 graphql 渠道管不到。需开启 MITM 与脚本。
+  仅网页版（Safari 打开 x.com）生效：MITM 只开 `x.com`，脚本拦 `x.com/i/api/graphql` 响应。X App 的 feed 走 api.x.com + HTTP/3，把 api.x.com 加进 MITM 会让 App 时间线无法载入（已实测），所以 App 内推广去不掉。需开启 MITM 与脚本开关。
 
 ## Loon 流量统计
 
