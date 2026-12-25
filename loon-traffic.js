@@ -437,7 +437,7 @@ async function respondDetail(token, policy, iso) {
       var msEnt = msMap[tnName]
       if (msEnt && (msNow - (Number(msEnt.t) || 0)) < NODEMS_TTL) continue
       var bm = await mcpCall(token, 'loon_benchmark_node', { node: tnName })
-      if (bm && !bm.error && bm.result === 'success' && bm.results) {
+      if (bm && !bm.error && bm.results && bm.result && /success/i.test(String(bm.result))) {
         var bv = bm.results[tnName]
         if (!bv) { for (var bk in bm.results) { bv = bm.results[bk]; break } }
         var bMatches = String(bv || '').match(/(\d+(?:\.\d+)?)\s*ms/g) || []
