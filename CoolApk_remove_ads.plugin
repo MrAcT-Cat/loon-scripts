@@ -1,0 +1,17 @@
+#!name = 酷安去广告
+#!desc = 过滤酷安广告（page/dataList 热搜/卡片、main/indexV8、main/init、feed 详情与回复）。响应过滤改用 JS 脚本实现，修复原版用 jq 改写 380KB 大响应耗时 30–60 秒、导致酷安数码板块加载失败的问题。
+#!author = RuCu6, 可莉, MrAcT-Cat (JS rewrite)
+#!homepage = https://hub.kelee.one
+#!icon = https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/CoolApk.png
+#!date = 2026-12-28
+#!loon_version = 3.2.4(787)
+#!tag = 去广告
+
+[Rewrite]
+^https:\/\/api\.coolapk\.com\/v6\/search\?.*type=hotSearch reject-dict
+
+[Script]
+response if ${url} ~= /^https:\/\/api\.coolapk\.com\/v6\//i then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/coolapk_ads.js?v=20261228") with requires_body=true, timeout=10, tag="酷安去广告"
+
+[Mitm]
+hostname = api.coolapk.com
