@@ -1,0 +1,19 @@
+#!name = Telegram 外链跳转（可选版）
+#!desc = 点 t.me / telegram.me / telegram.dog 外链直接跳转第三方客户端：Telegram / Nagram、Swiftgram、Turrit、iMe、Nicegram、Lingogram。基于 dcpengx/Loon 的 tg-redirect.plugin 规则改写为脚本实现，下拉选项直接显示客户端全名。若首次使用无法跳转（iOS Universal Link 特性），长按链接选择“新标签页打开”即可。
+#!author = 秦城二院彭医生 (dcpengx) / MrAcT-Cat (JS 改写)
+#!homepage = https://github.com/dcpengx/Loon
+#!icon = https://raw.githubusercontent.com/Orz-3/mini/master/Color/Telegram.png
+#!system = ios,ipados,macOS
+#!date = 2026-12-28
+#!system_version = 15
+#!loon_version = 3.5.1(978)
+#!tag = 功能增强
+
+[Argument]
+scheme = select,"Telegram / Nagram","Swiftgram","Turrit","iMe","Nicegram","Lingogram",type=string,tag=Telegram第三方客户端,desc=点 t.me 链接时用哪个客户端打开
+
+[Script]
+request if ${url} ~= /^https?:\/\/(?:t\.me|telegram\.me|telegram\.dog)\//i then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/tg-redirect.js?v=20261228", {${scheme}}) with timeout=10, tag="Telegram 外链跳转"
+
+[Mitm]
+hostname = t.me,telegram.me,telegram.dog
