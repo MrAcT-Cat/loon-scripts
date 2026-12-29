@@ -1,7 +1,7 @@
 #!name = Loon 流量统计
-#!desc = 给 Scripting「Loon 流量」小组件提供数据：拦截 http://1.1.1.1/loon-traffic/data，返回 Loon 保留请求记录里的策略组流量排行（累计）+ 今日/近1小时/订阅 + 今日 Top 域名/规则/规则集 + 节点排行 + 今日分时 + VPN 运行状态；?policy=名字 返回该策略组详情
+#!desc = 给 Scripting「Loon 流量」小组件提供数据：拦截 http://1.1.1.1/loon-traffic/data，返回 Loon 保留请求记录里的策略组流量排行（累计）+ 今日/近1小时/订阅 + 今日 Top 域名/规则/规则集 + 节点排行 + 今日分时 + VPN 运行状态；?afterId=N&from=…&until=… 返回增量部分（只查新增记录）；?policy=名字 返回该策略组详情
 #!author = MrAcT-Cat
-#!date = 2026-12-24
+#!date = 2026-12-29
 #!loon_version = 3.5.5(1034)
 #!tag = Loon 流量
 
@@ -11,4 +11,4 @@ sub = input,"",tag=机场订阅链接,desc=机场订阅 URL（含 token）。只
 subname = input,"",tag=机场名称,desc=显示在小组件上的名字，例如 穿墙猫
 
 [Script]
-request if ${url} ~= /^http:\/\/(1\.1\.1\.1|8\.8\.8\.8)\/loon-traffic\/(data|stats)(\?|$)/i then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/loon-traffic.js", {${token}, ${sub}, ${subname}}) with tag="Loon 流量数据", img_url="chart.bar.xaxis", timeout=30
+request if ${url} ~= /^http:\/\/(1\.1\.1\.1|8\.8\.8\.8)\/loon-traffic\/(data|stats)(\?|$)/i then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/loon-traffic.js", {${token}, ${sub}, ${subname}}) with tag="Loon 流量数据", img_url="chart.bar.xaxis", timeout=60
