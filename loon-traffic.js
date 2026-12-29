@@ -1,7 +1,9 @@
 // loon-traffic.js — Loon 流量统计的数据端（跑在 Loon 里）
 // 插件拦截 http://1.1.1.1/loon-traffic/data：
-//   · 不带参数 → 主数据：策略组排行 + 今日/近1h + 订阅 + VPN 运行状态 + 今日 Top 域名/规则/规则集
-//                + 节点排行 + 今日分时（每小时）
+//   · 不带参数 → 全量主数据：策略组排行 + 今日/近1h + 订阅 + VPN 运行状态 + 今日 Top 域名/规则/规则集
+//                + 节点排行 + 今日分时（每小时）+ 累计校准用的种子（todayNodes / todayGroups / groupNodes / maxId）
+//   · ?afterId=N&from=ISO&until=ISO → 增量模式：只统计记录编号 > N 且时间在窗口内的新记录，返回新增部分
+//                （客户端把新增量累加到本地账本，平时只走这条，不再全库扫描十万条）
 //   · ?policy=<策略组名> → 该策略组详情：今日/近1h/累计统计 + 今日 Top 域名/规则 + 节点分布
 // token 来自插件 [Argument] token（$argument.token），不写进本文件。
 
@@ -183,6 +185,130 @@ async function respondDetail(token, policy, iso) {
   })
 }
 
+// 把 loon_status / loon_memory / loon_policy_list / loon_request_stats 的原始结果整理成客户端字段
+function buildStatus(st) {
+  if (!st || st.error) return undefined
+  return {
+    startedAt: num(st.startedAt),
+    uptimeSeconds: num(st.uptimeSeconds),
+    flowMode: st.flowMode ? String(st.flowMode) : '',
+    activeProfile: st.activeProfile ? String(st.activeProfile) : '',
+    connections: st.connections ? { total: num(st.connections.total), proxy: num(st.connections.proxy), direct: num(st.connections.direct), reject: num(st.connections.reject) } : undefined,
+    traffic: st.traffic ? { totalBytes: num(st.traffic.totalBytes), proxyBytes: num(st.traffic.proxyBytes), directBytes: num(st.traffic.directBytes) } : undefined,
+  }
+}
+
+function buildPolicies(pol) {
+  var available = []
+  var policies = []
+  if (pol && !pol.error && pol.items) {
+    for (var p = 0; p < pol.items.length; p++) {
+      var pi = pol.items[p]
+      if (!pi || !pi.name) continue
+      var pnm = String(pi.name)
+      available.push(pnm)
+      var pinfo = { name: pnm }
+      if (pi.type) pinfo.type = String(pi.type)
+      if (pi.selected) pinfo.selected = String(pi.selected)
+      if (typeof pi.count === 'number') pinfo.count = pi.count
+      policies.push(pinfo)
+    }
+  }
+  return { available: available, policies: policies }
+}
+
+// ── 增量模式（?afterId=N&from=ISO&until=ISO）──────────────────────────────
+// 只统计记录编号 > afterId 且时间在 [from, until] 内的新记录，返回「新增部分」。
+// 一次只扫几百条新记录，比全量快一个数量级。
+async function respondDelta(token, afterId, fromIso, untilIso) {
+  function wq(name, args) {
+    var a = { afterId: afterId }
+    if (fromIso) a.since = fromIso
+    if (untilIso) a.until = untilIso
+    if (args) for (var k in args) a[k] = args[k]
+    return mcpCall(token, name, a)
+  }
+  var untilQ = untilIso || new Date().toISOString()
+  var r = await Promise.all([
+    wq('loon_request_stats', {}),                                                     // 0 增量总览
+    wq('loon_request_top', { groupBy: 'policy', orderBy: 'downloadBytes', limit: 50 }), // 1 增量策略组（raw）
+    wq('loon_request_top', { groupBy: 'node', orderBy: 'downloadBytes', limit: 50 }),  // 2 增量节点
+    wq('loon_request_top', { groupBy: 'domain', orderBy: 'downloadBytes', limit: 50 }), // 3
+    wq('loon_request_top', { groupBy: 'domain', orderBy: 'uploadBytes', limit: 50 }),  // 4
+    wq('loon_request_top', { groupBy: 'rule', orderBy: 'downloadBytes', limit: 50 }),  // 5
+    wq('loon_request_top', { groupBy: 'rule', orderBy: 'uploadBytes', limit: 50 }),    // 6
+    wq('loon_request_top', { groupBy: 'subscription', orderBy: 'downloadBytes', limit: 50 }), // 7
+    wq('loon_request_top', { groupBy: 'subscription', orderBy: 'uploadBytes', limit: 50 }),   // 8
+    mcpCall(token, 'loon_request_list', { until: untilQ, limit: 1 }),                  // 9 窗口内最大记录编号
+    mcpCall(token, 'loon_request_stats', { since: '1h' }),                             // 10 近 1 小时总览
+    mcpCall(token, 'loon_request_top', { groupBy: 'policy', since: '1h', orderBy: 'downloadBytes', limit: 50 }), // 11
+    mcpCall(token, 'loon_request_top', { groupBy: 'node', since: '1h', orderBy: 'downloadBytes', limit: 50 }),   // 12
+    mcpCall(token, 'loon_policy_list', { limit: 100 }),                                // 13
+    mcpCall(token, 'loon_status', {}),                                                 // 14
+    mcpCall(token, 'loon_memory', {}),                                                 // 15
+    mcpCall(token, 'loon_request_stats', {}),                                          // 16 实时总览（active）
+    fetchSub(),                                                                        // 17
+  ])
+  var st = r[0]
+  if (st && st.error) {
+    return respond(200, { ok: false, delta: true, error: st.error, message: '增量统计失败：' + st.error })
+  }
+  // 增量策略组（raw）
+  var gmap = {}
+  absorbTop(gmap, r[1])
+  var gkeys = Object.keys(gmap)
+  // 每个有新增的策略组，再按最终节点拆一次（和全量口径一致：客户端排除 DIRECT / REJECT* 后才是代理量）
+  var gnRes = await Promise.all(gkeys.map(function (k) {
+    return wq('loon_request_top', { groupBy: 'node', policy: k, orderBy: 'downloadBytes', limit: 50 })
+  }))
+  var groupNodes = {}
+  for (var gi = 0; gi < gkeys.length; gi++) {
+    var nm = {}
+    absorbTop(nm, gnRes[gi])
+    var lst = Object.keys(nm).map(function (k2) { return { key: k2, up: num(nm[k2].up), down: num(nm[k2].down), count: num(nm[k2].count) } })
+    if (lst.length) groupNodes[gkeys[gi]] = lst
+  }
+  var nmap = {}
+  absorbTop(nmap, r[2])
+  var dmap = {}, rmap = {}, smap = {}
+  absorbTop(dmap, r[3]); absorbTop(dmap, r[4])
+  absorbTop(rmap, r[5]); absorbTop(rmap, r[6])
+  absorbTop(smap, r[7]); absorbTop(smap, r[8])
+  var recG = {}, recN = {}
+  absorbTop(recG, r[11]); absorbTop(recN, r[12])
+  var maxId = afterId
+  if (r[9] && !r[9].error && r[9].items && r[9].items.length) maxId = num(r[9].items[0].id) || afterId
+  var pol = buildPolicies(r[13])
+  var mem = r[15]
+  var statsAll = r[16]
+  respond(200, {
+    ok: true,
+    delta: true,
+    t: Date.now(),
+    neId: num(st.neId),
+    maxId: maxId,
+    stats: { up: num(st.uploadBytes), down: num(st.downloadBytes), count: num(st.count), failed: num(st.failed), rejected: num(st.rejected) },
+    groups: gkeys.map(function (k) { var g = gmap[k]; return { key: k, up: num(g.up), down: num(g.down), count: num(g.count), failed: num(g.failed), avgMs: num(g.avgMs) } }),
+    groupNodes: groupNodes,
+    nodes: Object.keys(nmap).map(function (k) { var n = nmap[k]; return { key: k, up: num(n.up), down: num(n.down), count: num(n.count) } }),
+    domains: topArr(dmap, 40),
+    rules: topArr(rmap, 40),
+    subs: topArr(smap, 40),
+    recent: {
+      stats: statPair(r[10]),
+      groups: Object.keys(recG).map(function (k) { return { key: k, up: num(recG[k].up), down: num(recG[k].down) } }),
+      nodes: Object.keys(recN).map(function (k) { return { key: k, up: num(recN[k].up), down: num(recN[k].down) } }),
+    },
+    status: buildStatus(r[14]),
+    memory: (mem && !mem.error) ? { usedBytes: num(mem.usedBytes), peakBytes: num(mem.peakBytes), availableBytes: num(mem.availableBytes) } : undefined,
+    active: (statsAll && !statsAll.error && statsAll.statuses) ? num(statsAll.statuses.active) : undefined,
+    liveCount: (statsAll && !statsAll.error) ? num(statsAll.count) : undefined,
+    available: pol.available,
+    policies: pol.policies,
+    sub: r[17] || undefined,
+  })
+}
+
 ;(async function () {
   try {
     var token = ($argument && $argument.token) || ''
@@ -195,6 +321,8 @@ async function respondDetail(token, policy, iso) {
     var reqUrl = (typeof $request !== 'undefined' && $request && $request.url) ? String($request.url) : ''
     var policyQ = queryParam(reqUrl, 'policy')
     if (policyQ) return await respondDetail(token, policyQ, iso)
+    var afterIdQ = queryParam(reqUrl, 'afterId')
+    if (afterIdQ !== '') return await respondDelta(token, Math.max(0, Math.floor(Number(afterIdQ) || 0)), queryParam(reqUrl, 'from'), queryParam(reqUrl, 'until'))
 
     // 今日分时：0 点起每小时一个窗口（当前小时截到 now）
     var hourNow = now.getHours()
@@ -236,7 +364,10 @@ async function respondDetail(token, policy, iso) {
       mcpCall(token, 'loon_request_top', { groupBy: 'policy', since: '1h', orderBy: 'downloadBytes', limit: 50 }),
     ]
     var HOUR_START = baseCalls.length
-    var r = await Promise.all(baseCalls.concat(hourCalls))
+    var MAXID_IDX = HOUR_START + hourCalls.length
+    var r = await Promise.all(baseCalls.concat(hourCalls).concat([mcpCall(token, 'loon_request_list', { limit: 1 })]))
+    var maxIdFull = 0
+    if (r[MAXID_IDX] && !r[MAXID_IDX].error && r[MAXID_IDX].items && r[MAXID_IDX].items.length) maxIdFull = num(r[MAXID_IDX].items[0].id)
 
     var a = r[0], b = r[1], pol = r[2]
     var available = []
@@ -296,7 +427,7 @@ async function respondDetail(token, policy, iso) {
         }
       }
       ab(ra); ab(rb)
-      var out = { direct: 0, directUp: 0, directDown: 0, proxy: 0, proxyUp: 0, proxyDown: 0, list: [] }
+      var out = { direct: 0, directUp: 0, directDown: 0, proxy: 0, proxyUp: 0, proxyDown: 0, list: [], map: nm }
       Object.keys(nm).forEach(function (k) {
         var e = nm[k]
         var bb = e.up + e.down
@@ -364,21 +495,25 @@ async function respondDetail(token, policy, iso) {
       if (g.key === 'DIRECT' || g.key === 'REJECT') return Promise.resolve(null)
       return mcpCall(token, 'loon_request_top', { groupBy: 'node', policy: g.key, orderBy: 'downloadBytes', limit: 50 })
     }))
+    var groupNodes = {}
     for (var si = 0; si < groups.length; si++) {
       var g = groups[si]
       if (g.key === 'DIRECT' || g.key === 'REJECT') { g.up = 0; g.down = 0; continue }
       var rr = splitRes[si]
       var pu = 0, pd = 0, bestNode = '', bestBytes = 0
       if (rr && !rr.error && rr.items) {
+        var gnList = []
         for (var ri = 0; ri < rr.items.length; ri++) {
           var nit = rr.items[ri]
           var nk = String(nit.key == null ? '' : nit.key)
+          gnList.push({ key: nk, up: num(nit.uploadBytes), down: num(nit.downloadBytes), count: num(nit.count) })
           if (nk === 'DIRECT' || nk.indexOf('REJECT') === 0) continue
           var nb = (Number(nit.uploadBytes) || 0) + (Number(nit.downloadBytes) || 0)
           pu += Number(nit.uploadBytes) || 0
           pd += Number(nit.downloadBytes) || 0
           if (nb > bestBytes) { bestBytes = nb; bestNode = nk }
         }
+        groupNodes[g.key] = gnList
       }
       // 保留策略组原始总量（含最终节点是 DIRECT / REJECT 的部分），客户端可在行里展示
       g.rawUp = Number(g.up) || 0
@@ -624,6 +759,11 @@ async function respondDetail(token, policy, iso) {
       todaySubs: topArr(tsMap, 8),
       nodeTop: splitAll.list.slice(0, 30),
       hours: hours,
+      // 增量账本校准种子（客户端全量刷新时用来重置本地账本）
+      maxId: maxIdFull,
+      groupNodes: groupNodes,
+      todayNodes: splitToday.map,
+      todayGroups: polTodayMap,
     })
   } catch (e) {
     respond(200, { ok: false, error: String((e && e.message) || e) })
