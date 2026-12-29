@@ -11,4 +11,4 @@ sub = input,"",tag=机场订阅链接,desc=机场订阅 URL（含 token）。只
 subname = input,"",tag=机场名称,desc=显示在小组件上的名字，例如 穿墙猫
 
 [Script]
-request if ${url} ~= /^http:\/\/(1\.1\.1\.1|8\.8\.8\.8)\/loon-traffic\/(data|stats)(\?|$)/i then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/loon-traffic.js", {${token}, ${sub}, ${subname}}) with tag="Loon 流量数据", img_url="chart.bar.xaxis", timeout=60
+request if ${url} ~= /^http:\/\/(1\.1\.1\.1|8\.8\.8\.8)\/loon-traffic\/(data|stats)(\?|$)/i then script("https://raw.githubusercontent.com/MrAcT-Cat/loon-scripts/main/loon-traffic-v2.js", {${token}, ${sub}, ${subname}}) with tag="Loon 流量数据", img_url="chart.bar.xaxis", timeout=60
