@@ -185,6 +185,99 @@ async function respondDetail(token, policy, iso) {
   })
 }
 
+// 策略组图标：Loon 配置里的 img-url；用 Loon 的 $persistentStore 缓存 6 小时（过期才批量调 loon_policy_get）
+async function getIconMap(token, names) {
+  var ICON_KEY = 'loon-traffic.icons.v1'
+  var ICON_TTL = 6 * 3600 * 1000
+  var iconMap = {}
+  var iconTs = 0
+  try {
+    if (typeof $persistentStore !== 'undefined' && $persistentStore && $persistentStore.read) {
+      var rawIcons = $persistentStore.read(ICON_KEY)
+      if (rawIcons) {
+        var parsedIcons = JSON.parse(String(rawIcons))
+        if (parsedIcons && parsedIcons.map) { iconMap = parsedIcons.map; iconTs = Number(parsedIcons.t) || 0 }
+      }
+    }
+  } catch (e) {}
+  var allNames = []
+  for (var ai = 0; ai < names.length; ai++) if (names[ai] && allNames.indexOf(names[ai]) < 0) allNames.push(names[ai])
+  var iconStale = (Date.now() - iconTs) > ICON_TTL
+  var need = allNames.filter(function (k) { return iconStale || iconMap[k] === undefined })
+  if (need.length) {
+    var icons = await Promise.all(need.map(function (k) { return mcpCall(token, 'loon_policy_get', { group: k, limit: 1 }) }))
+    for (var n = 0; n < need.length; n++) {
+      var cfg = icons[n] && icons[n].config ? String(icons[n].config) : ''
+      var m = cfg.match(/img-url\s*=\s*([^,\s]+)/)
+      if (m) iconMap[need[n]] = m[1]
+    }
+    try {
+      if (typeof $persistentStore !== 'undefined' && $persistentStore && $persistentStore.write) {
+        $persistentStore.write(JSON.stringify({ t: Date.now(), map: iconMap }), ICON_KEY)
+      }
+    } catch (e) {}
+  }
+  return iconMap
+}
+
+// 节点延迟：loon_benchmark_node 测当前节点，$persistentStore 缓存 10 分钟
+async function getNodeMsMap(token, nodeNames) {
+  var NODEMS_KEY = 'loon-traffic.nodems.v1'
+  var NODEMS_TTL = 10 * 60 * 1000
+  var msMap = {}
+  try {
+    if (typeof $persistentStore !== 'undefined' && $persistentStore && $persistentStore.read) {
+      var rawMs = $persistentStore.read(NODEMS_KEY)
+      if (rawMs) {
+        var parsedMs = JSON.parse(String(rawMs))
+        if (parsedMs && typeof parsedMs === 'object') msMap = parsedMs
+      }
+    }
+  } catch (e) {}
+  var targetNodes = []
+  for (var ni2 = 0; ni2 < nodeNames.length && targetNodes.length < 8; ni2++) {
+    var nn2 = nodeNames[ni2]
+    if (nn2 && targetNodes.indexOf(nn2) < 0) targetNodes.push(nn2)
+  }
+  var msDirty = false
+  var msNow = Date.now()
+  for (var tn = 0; tn < targetNodes.length; tn++) {
+    var tnName = targetNodes[tn]
+    var msEnt = msMap[tnName]
+    if (msEnt && (msNow - (Number(msEnt.t) || 0)) < NODEMS_TTL) continue
+    var bm = await mcpCall(token, 'loon_benchmark_node', { node: tnName })
+    if (bm && !bm.error && bm.results && bm.result && /success/i.test(String(bm.result))) {
+      var bv = bm.results[tnName]
+      if (!bv) { for (var bk in bm.results) { bv = bm.results[bk]; break } }
+      var bMatches = String(bv || '').match(/(\d+(?:\.\d+)?)\s*ms/g) || []
+      var bBest = 0
+      for (var bmi = 0; bmi < bMatches.length; bmi++) {
+        var bmv = parseFloat(bMatches[bmi])
+        if (bmv > 0 && (!bBest || bmv < bBest)) bBest = bmv
+      }
+      if (bBest) { msMap[tnName] = { ms: Math.round(bBest), t: msNow }; msDirty = true }
+    }
+  }
+  if (msDirty) {
+    try {
+      if (typeof $persistentStore !== 'undefined' && $persistentStore && $persistentStore.write) {
+        $persistentStore.write(JSON.stringify(msMap), NODEMS_KEY)
+      }
+    } catch (e) {}
+  }
+  return msMap
+}
+
+// 当前选中链路 → 最终节点（如 GitHub → 日本优选 → 🇯🇵 日本 02 | SS | JP）
+function resolveCurNodeOf(pMap, name, depth) {
+  if (!name || depth > 8) return ''
+  if (name === 'DIRECT' || name === 'REJECT') return ''
+  var p = pMap[name]
+  if (p && p.selected) return resolveCurNodeOf(pMap, String(p.selected), depth + 1)
+  if (p) return ''
+  return String(name)
+}
+
 // 把 loon_status / loon_memory / loon_policy_list / loon_request_stats 的原始结果整理成客户端字段
 function buildStatus(st) {
   if (!st || st.error) return undefined
@@ -279,6 +372,31 @@ async function respondDelta(token, afterId, fromIso, untilIso) {
   var maxId = afterId
   if (r[9] && !r[9].error && r[9].items && r[9].items.length) maxId = num(r[9].items[0].id) || afterId
   var pol = buildPolicies(r[13])
+  var pMap = {}
+  for (var pm = 0; pm < pol.policies.length; pm++) pMap[pol.policies[pm].name] = pol.policies[pm]
+  // 当前选中节点 / 图标 / 延迟（跟全量一个口径，带 $persistentStore 缓存）
+  var metaCur = {}, metaIcon = {}, metaMs = {}
+  var benchNames = []
+  for (var mg2 = 0; mg2 < gkeys.length; mg2++) {
+    var gk = gkeys[mg2]
+    if (gk === 'DIRECT' || gk === 'REJECT') continue
+    var cn = resolveCurNodeOf(pMap, gk, 0)
+    if (cn) metaCur[gk] = cn
+    var bestN = '', bestB = 0
+    var gnl = groupNodes[gk] || []
+    for (var gn2 = 0; gn2 < gnl.length; gn2++) {
+      var gnk = gnl[gn2].key
+      if (gnk === 'DIRECT' || gnk.indexOf('REJECT') === 0) continue
+      var gb = num(gnl[gn2].up) + num(gnl[gn2].down)
+      if (gb > bestB) { bestB = gb; bestN = gnk }
+    }
+    var bn = cn || bestN
+    if (bn && benchNames.indexOf(bn) < 0 && benchNames.length < 8) benchNames.push(bn)
+  }
+  var iconMapD = await getIconMap(token, gkeys.concat(pol.available))
+  for (var ik in iconMapD) metaIcon[ik] = iconMapD[ik]
+  var msMapD = await getNodeMsMap(token, benchNames)
+  for (var mk in msMapD) if (msMapD[mk] && msMapD[mk].ms) metaMs[mk] = msMapD[mk].ms
   var mem = r[15]
   var statsAll = r[16]
   respond(200, {
@@ -305,6 +423,7 @@ async function respondDelta(token, afterId, fromIso, untilIso) {
     liveCount: (statsAll && !statsAll.error) ? num(statsAll.count) : undefined,
     available: pol.available,
     policies: pol.policies,
+    meta: { curNode: metaCur, icon: metaIcon, nodeMs: metaMs },
     sub: r[17] || undefined,
   })
 }
@@ -546,18 +665,6 @@ async function respondDelta(token, afterId, fromIso, untilIso) {
     }
 
     // 节点延迟：对排行靠前的策略组测其当前节点延迟（loon_benchmark_node），$persistentStore 缓存 10 分钟
-    var NODEMS_KEY = 'loon-traffic.nodems.v1'
-    var NODEMS_TTL = 10 * 60 * 1000
-    var msMap = {}
-    try {
-      if (typeof $persistentStore !== 'undefined' && $persistentStore && $persistentStore.read) {
-        var rawMs = $persistentStore.read(NODEMS_KEY)
-        if (rawMs) {
-          var parsedMs = JSON.parse(String(rawMs))
-          if (parsedMs && typeof parsedMs === 'object') msMap = parsedMs
-        }
-      }
-    } catch (e) {}
     var targetNodes = []
     for (var mg = 0; mg < groups.length && targetNodes.length < 8; mg++) {
       var mgG = groups[mg]
@@ -565,69 +672,17 @@ async function respondDelta(token, afterId, fromIso, untilIso) {
       if (!(mgG.up + mgG.down > 0) || !mgNode) continue
       if (targetNodes.indexOf(mgNode) < 0) targetNodes.push(mgNode)
     }
-    var msDirty = false
-    var msNow = Date.now()
-    for (var tn = 0; tn < targetNodes.length; tn++) {
-      var tnName = targetNodes[tn]
-      var msEnt = msMap[tnName]
-      if (msEnt && (msNow - (Number(msEnt.t) || 0)) < NODEMS_TTL) continue
-      var bm = await mcpCall(token, 'loon_benchmark_node', { node: tnName })
-      if (bm && !bm.error && bm.results && bm.result && /success/i.test(String(bm.result))) {
-        var bv = bm.results[tnName]
-        if (!bv) { for (var bk in bm.results) { bv = bm.results[bk]; break } }
-        var bMatches = String(bv || '').match(/(\d+(?:\.\d+)?)\s*ms/g) || []
-        var bBest = 0
-        for (var bmi = 0; bmi < bMatches.length; bmi++) {
-          var bmv = parseFloat(bMatches[bmi])
-          if (bmv > 0 && (!bBest || bmv < bBest)) bBest = bmv
-        }
-        if (bBest) { msMap[tnName] = { ms: Math.round(bBest), t: msNow }; msDirty = true }
-      }
-    }
-    if (msDirty) {
-      try {
-        if (typeof $persistentStore !== 'undefined' && $persistentStore && $persistentStore.write) {
-          $persistentStore.write(JSON.stringify(msMap), NODEMS_KEY)
-        }
-      } catch (e) {}
-    }
+    var msMap = await getNodeMsMap(token, targetNodes)
     for (var ag = 0; ag < groups.length; ag++) {
       var agNode = groups[ag].curNode || groups[ag].node
       if (agNode && msMap[agNode] && msMap[agNode].ms) groups[ag].nodeMs = msMap[agNode].ms
     }
 
-    // 策略组图标：Loon 配置里的 img-url；用 Loon 的 $persistentStore 缓存 6 小时（过期才批量调 loon_policy_get）
-    var ICON_KEY = 'loon-traffic.icons.v1'
-    var ICON_TTL = 6 * 3600 * 1000
-    var iconMap = {}
-    var iconTs = 0
-    try {
-      if (typeof $persistentStore !== 'undefined' && $persistentStore && $persistentStore.read) {
-        var rawIcons = $persistentStore.read(ICON_KEY)
-        if (rawIcons) {
-          var parsedIcons = JSON.parse(String(rawIcons))
-          if (parsedIcons && parsedIcons.map) { iconMap = parsedIcons.map; iconTs = Number(parsedIcons.t) || 0 }
-        }
-      }
-    } catch (e) {}
-    var names = groups.map(function (g) { return g.key })
-    var allNames = names.slice()
+    // 策略组图标（缓存 6 小时）
+    var allNames = []
+    for (var gi0 = 0; gi0 < groups.length; gi0++) if (allNames.indexOf(groups[gi0].key) < 0) allNames.push(groups[gi0].key)
     for (var ai = 0; ai < available.length; ai++) if (allNames.indexOf(available[ai]) < 0) allNames.push(available[ai])
-    var iconStale = (Date.now() - iconTs) > ICON_TTL
-    var need = allNames.filter(function (k) { return iconStale || iconMap[k] === undefined })
-    if (need.length) {
-      var icons = await Promise.all(need.map(function (k) { return mcpCall(token, 'loon_policy_get', { group: k, limit: 1 }) }))
-      for (var n = 0; n < need.length; n++) {
-        var cfg = icons[n] && icons[n].config ? String(icons[n].config) : ''
-        var m = cfg.match(/img-url\s*=\s*([^,\s]+)/)
-        if (m) iconMap[need[n]] = m[1]
-      }
-      try {
-        if (typeof $persistentStore !== 'undefined' && $persistentStore && $persistentStore.write) {
-          $persistentStore.write(JSON.stringify({ t: Date.now(), map: iconMap }), ICON_KEY)
-        }
-      } catch (e) {}
-    }
+    var iconMap = await getIconMap(token, allNames)
     for (var gi = 0; gi < groups.length; gi++) {
       if (!groups[gi].icon && iconMap[groups[gi].key]) groups[gi].icon = iconMap[groups[gi].key]
     }
@@ -763,6 +818,7 @@ async function respondDelta(token, afterId, fromIso, untilIso) {
       maxId: maxIdFull,
       groupNodes: groupNodes,
       todayNodes: splitToday.map,
+      allNodes: splitAll.map,
       todayGroups: polTodayMap,
     })
   } catch (e) {
