@@ -1,0 +1,22 @@
+#!name=红果番茄窄规则去广告
+#!desc=只拒广告/统计子域名，放行 gecko/saveu 等配置域名与 bytegecko 资源 CDN。替代整段拒 zijieapi.com 的旧插件。
+#!author=muse
+
+[Rule]
+# 放行配置与资源（必须在广告规则之前）
+AND,((DOMAIN-KEYWORD,gecko),(DOMAIN-SUFFIX,zijieapi.com)),DIRECT
+AND,((DOMAIN-KEYWORD,saveu),(DOMAIN-SUFFIX,zijieapi.com)),DIRECT
+AND,((DOMAIN-KEYWORD,vcs),(DOMAIN-SUFFIX,zijieapi.com)),DIRECT
+DOMAIN-SUFFIX,bytegecko.com,DIRECT
+DOMAIN-SUFFIX,qznovelvod.com,DIRECT
+# 广告域名
+AND,((DOMAIN-KEYWORD,ads),(DOMAIN-SUFFIX,zijieapi.com)),REJECT
+AND,((DOMAIN-KEYWORD,mssdk),(DOMAIN-SUFFIX,zijieapi.com)),REJECT
+AND,((DOMAIN-KEYWORD,polaris),(DOMAIN-SUFFIX,zijieapi.com)),REJECT
+DOMAIN,ma.zijieapi.com,REJECT
+DOMAIN,timon.zijieapi.com,REJECT
+DOMAIN,vas.snssdk.com,REJECT
+# 统计/日志域名
+AND,((DOMAIN-KEYWORD,applog),(DOMAIN-SUFFIX,fqnovel.com)),REJECT
+AND,((DOMAIN-KEYWORD,-misc-),(DOMAIN-SUFFIX,fqnovel.com)),REJECT
+DOMAIN,dig.bdurl.net,REJECT
