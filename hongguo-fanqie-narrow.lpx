@@ -1,6 +1,9 @@
 #!name=红果番茄窄规则去广告
 #!desc=只拒广告/统计子域名，放行 gecko/saveu 等配置域名与 bytegecko 资源 CDN。替代整段拒 zijieapi.com 的旧插件。
-#!author=muse
+#!author=MrAcT-Cat
+#!tag=去广告
+#!homepage=https://github.com/MrAcT-Cat/loon-scripts
+#!icon=https://raw.githubusercontent.com/Tartarus2014/For-own-use/refs/heads/master/Color/HongGuoDuanJu.png
 
 [Rule]
 # 放行配置与资源（必须在广告规则之前）
