@@ -1,0 +1,8 @@
+#!name=Apple内购走美国代理
+#!desc=美区账号内购激活异常时开启：itunes 全域名走美国优选，App 下载 CDN 保持直连。平时停用。
+#!author=MrAcT-Cat
+#!tag=工具
+
+[Rule]
+DOMAIN,iosapps.itunes.apple.com,DIRECT
+DOMAIN-SUFFIX,itunes.apple.com,美国优选
