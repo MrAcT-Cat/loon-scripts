@@ -6,3 +6,4 @@
 [Rule]
 DOMAIN,iosapps.itunes.apple.com,DIRECT
 DOMAIN-SUFFIX,itunes.apple.com,美国优选
+DOMAIN-SUFFIX,apple.com,美国优选
